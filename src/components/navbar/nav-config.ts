@@ -38,12 +38,11 @@ export const AUTH_LINKS = {
 export type AccountMenuItem = {
   label: string;
   href?: string;
-  icon: "profile" | "dashboard" | "settings";
+  icon: "profile" | "settings";
 };
 
 export const ACCOUNT_MENU_ITEMS: readonly AccountMenuItem[] = [
   { label: "Profile", icon: "profile" },
-  { label: "Dashboard", href: "/dashboard", icon: "dashboard" },
   { label: "Account settings", icon: "settings" },
 ] as const;
 

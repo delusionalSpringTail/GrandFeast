@@ -1,0 +1,9 @@
+import type { Metadata } from "next";
+
+import { ManagerOverview } from "@/components/dashboard/manager/overview";
+
+export const metadata: Metadata = { title: "Manager Overview · GrandFeast" };
+
+export default function Page() {
+  return <ManagerOverview />;
+}

@@ -30,6 +30,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { ROLE_TAG_LABELS } from "@/lib/dashboard/nav-config";
+import { normalizeRole } from "@/lib/dashboard/types";
 import { ACCOUNT_MENU_ITEMS, type AccountMenuItem } from "./nav-config";
 
 export type NavbarUser = {
@@ -256,7 +258,6 @@ export function ManagerRequestAction({
 
 const ACCOUNT_ICONS: Record<AccountMenuItem["icon"], typeof UserRound> = {
   profile: UserRound,
-  dashboard: LayoutDashboard,
   settings: Settings,
 };
 
@@ -335,6 +336,17 @@ export function UserMenu({ user }: { user: NavbarUser }) {
         </DropdownMenuGroup>
 
         <DropdownMenuSeparator />
+
+        <DropdownMenuItem
+          render={<Link href={`/dashboard/${normalizeRole(user.role)}`} />}
+          className="rounded-xl bg-accent/60 px-2.5 py-2 font-semibold"
+        >
+          <LayoutDashboard aria-hidden="true" />
+          <span className="flex-1">Dashboard</span>
+          <span className="rounded-full bg-primary px-2 py-0.5 text-[11px] font-semibold text-primary-foreground">
+            {ROLE_TAG_LABELS[normalizeRole(user.role)]}
+          </span>
+        </DropdownMenuItem>
 
         {ACCOUNT_MENU_ITEMS.map((item) => {
           const Icon = ACCOUNT_ICONS[item.icon];

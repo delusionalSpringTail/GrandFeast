@@ -9,6 +9,8 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { BrandLogo } from "./brand-logo";
+import { ROLE_TAG_LABELS } from "@/lib/dashboard/nav-config";
+import { normalizeRole } from "@/lib/dashboard/types";
 import { AUTH_LINKS, NAV_LINKS, isActiveRoute } from "./nav-config";
 import {
   ManagerRequestAction,
@@ -155,16 +157,21 @@ export function MobileNav({
                   </div>
                 </div>
                 <Link
-                  href="/dashboard"
+                  href={`/dashboard/${normalizeRole(user.role)}`}
                   onClick={close}
-                  aria-current={pathname === "/dashboard" ? "page" : undefined}
+                  aria-current={
+                    pathname?.startsWith("/dashboard") ? "page" : undefined
+                  }
                   className={cn(
-                    buttonVariants({ variant: "outline" }),
+                    buttonVariants({ variant: "default" }),
                     "h-11 w-full rounded-full text-sm",
                   )}
                 >
                   <LayoutDashboard aria-hidden="true" />
                   Dashboard
+                  <span className="rounded-full bg-primary-foreground/20 px-2 py-0.5 text-[11px] font-semibold">
+                    {ROLE_TAG_LABELS[normalizeRole(user.role)]}
+                  </span>
                 </Link>
                 <ManagerRequestAction user={user} variant="sheet" />
                 <Button
