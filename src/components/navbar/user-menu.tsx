@@ -15,6 +15,8 @@ import {
   UserRound,
 } from "lucide-react";
 
+import { toast } from "sonner";
+
 import { signOut, useSession } from "@/lib/auth-client";
 import { requestManagerRole } from "@/lib/actions/request-manager-role";
 import { cn } from "@/lib/utils";
@@ -119,6 +121,7 @@ export function useSignOut() {
     setIsSigningOut(true);
     try {
       await signOut();
+      toast.success("Signed out");
       router.refresh();
       if (pathname?.startsWith("/dashboard")) {
         router.replace("/login");
@@ -163,10 +166,12 @@ export function ManagerRequestAction({
     const result = await requestManagerRole();
     if (result.ok) {
       setStatus("sent");
+      toast.success("Manager request sent");
       await refetch();
     } else {
       setStatus("error");
       setError(result.error);
+      toast.error(result.error);
     }
   }
 

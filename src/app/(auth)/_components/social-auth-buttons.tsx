@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { LoaderCircle } from "lucide-react";
 
+import { toast } from "sonner";
+
 import { signIn } from "@/lib/auth-client";
 import { FormAlert } from "./auth-ui";
 
@@ -43,10 +45,11 @@ export function SocialAuthButtons({ callbackUrl }: { callbackUrl: string }) {
     // On success the browser redirects to Google; only errors land here.
     if (error) {
       setLoading(false);
-      setError(
+      const message =
         error.message ??
-          "Google sign-in could not start. Please try again or use email.",
-      );
+        "Google sign-in could not start. Please try again or use email.";
+      setError(message);
+      toast.error(message);
     }
   }
 

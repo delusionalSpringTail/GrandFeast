@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowRight, LoaderCircle, Mail } from "lucide-react";
 
+import { toast } from "sonner";
+
 import { signIn } from "@/lib/auth-client";
 import {
   Divider,
@@ -83,11 +85,13 @@ export function LoginForm() {
     });
     if (error) {
       setLoading(false);
-      setFormError(
-        error.message ?? "Sign-in failed. Check your details and try again.",
-      );
+      const message =
+        error.message ?? "Sign-in failed. Check your details and try again.";
+      setFormError(message);
+      toast.error(message);
       return;
     }
+    toast.success("Welcome back to GrandFeast");
     router.push(callbackUrl);
     router.refresh();
   }

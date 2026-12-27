@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Navbar } from "@/components/navbar/navbar";
+import { Toaster } from "@/components/ui/sonner";
 
 const geistSans = Geist({
   // globals.css maps --font-sans from this variable; it must be named
@@ -29,6 +30,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="flex min-h-full flex-col">
         <Navbar />
+        <Toaster position="top-center" richColors closeButton />
         {/* Offset for the fixed floating navbar (bar + top gap + breathing room). */}
         <div className="flex flex-1 flex-col pt-[5.75rem] sm:pt-24">
           {children}

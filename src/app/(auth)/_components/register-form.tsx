@@ -1,11 +1,21 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowRight, LoaderCircle, Mail, Phone, User } from "lucide-react";
+import {
+  ArrowRight,
+  Camera,
+  LoaderCircle,
+  Mail,
+  Phone,
+  User,
+  X,
+} from "lucide-react";
+import { toast } from "sonner";
 
 import { signUp } from "@/lib/auth-client";
+import { uploadImageToImgBB } from "@/lib/imgbb";
 import {
   Divider,
   FieldError,
@@ -48,6 +58,38 @@ export function RegisterForm() {
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (photoPreview) URL.revokeObjectURL(photoPreview);
+    };
+  }, [photoPreview]);
+
+  function handlePhotoChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      toast.error("Please choose a JPG, PNG, or WebP image.");
+      event.target.value = "";
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      toast.error("Image size must be 2MB or less.");
+      event.target.value = "";
+      return;
+    }
+    setPhotoFile(file);
+    setPhotoPreview(URL.createObjectURL(file));
+  }
+
+  function handleRemovePhoto() {
+    setPhotoFile(null);
+    setPhotoPreview(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -70,21 +112,39 @@ export function RegisterForm() {
 
     setFormError(null);
     setLoading(true);
+    let image: string | undefined;
+    if (photoFile) {
+      try {
+        image = await uploadImageToImgBB(photoFile);
+      } catch (err) {
+        setLoading(false);
+        const message =
+          err instanceof Error
+            ? err.message
+            : "Profile photo upload failed. Please try again.";
+        setFormError(message);
+        toast.error(message);
+        return;
+      }
+    }
     // No role is ever sent: everyone joins as "user" via server defaults.
     const { error } = await signUp.email({
       name: name.trim(),
       email: email.trim(),
       password,
       phone: phone.trim() || undefined,
+      image,
       callbackURL: callbackUrl,
     });
     if (error) {
       setLoading(false);
-      setFormError(
-        error.message ?? "Account creation failed. Please try again.",
-      );
+      const message =
+        error.message ?? "Account creation failed. Please try again.";
+      setFormError(message);
+      toast.error(message);
       return;
     }
+    toast.success("Account created — log in to continue");
     // autoSignIn is off on the server, so send them to sign in.
     const params = new URLSearchParams({ registered: "1" });
     if (callbackUrl !== "/") params.set("callbackUrl", callbackUrl);
@@ -100,6 +160,58 @@ export function RegisterForm() {
       <Divider />
 
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-muted/40 p-3">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            onChange={handlePhotoChange}
+            className="hidden"
+            aria-label="Profile photo"
+          />
+          <div className="flex min-w-0 items-center gap-3">
+            {photoPreview ? (
+              // eslint-disable-next-line @next/next/no-img-element -- local object URL preview
+              <img
+                src={photoPreview}
+                alt="Selected profile preview"
+                className="size-12 shrink-0 rounded-full border border-border object-cover"
+              />
+            ) : (
+              <div className="flex size-12 shrink-0 items-center justify-center rounded-full bg-accent text-accent-foreground">
+                <Camera aria-hidden="true" className="size-5" />
+              </div>
+            )}
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium">
+                {photoFile ? photoFile.name : "Profile photo (optional)"}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                JPG, PNG or WebP, up to 2MB
+              </p>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="rounded-xl border border-input bg-background px-3.5 py-1.5 text-xs font-semibold shadow-xs outline-none transition hover:bg-accent hover:text-accent-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40 motion-reduce:transition-none"
+            >
+              {photoFile ? "Change" : "Add"}
+            </button>
+            {photoFile ? (
+              <button
+                type="button"
+                onClick={handleRemovePhoto}
+                aria-label="Remove photo"
+                className="rounded-xl border border-input bg-background p-1.5 text-muted-foreground shadow-xs outline-none transition hover:border-destructive/40 hover:text-destructive focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40 motion-reduce:transition-none"
+              >
+                <X aria-hidden="true" className="size-3.5" />
+              </button>
+            ) : null}
+          </div>
+        </div>
+
         <div className="relative space-y-1.5">
           <label htmlFor="register-name" className="text-sm font-medium">
             Full name
