@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { LoaderCircle, LogOut, Menu } from "lucide-react";
+import { LayoutDashboard, LoaderCircle, LogOut, Menu } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -154,6 +154,18 @@ export function MobileNav({
                     <RoleBadge role={user.role} />
                   </div>
                 </div>
+                <Link
+                  href="/dashboard"
+                  onClick={close}
+                  aria-current={pathname === "/dashboard" ? "page" : undefined}
+                  className={cn(
+                    buttonVariants({ variant: "outline" }),
+                    "h-11 w-full rounded-full text-sm",
+                  )}
+                >
+                  <LayoutDashboard aria-hidden="true" />
+                  Dashboard
+                </Link>
                 <ManagerRequestAction user={user} variant="sheet" />
                 <Button
                   type="button"

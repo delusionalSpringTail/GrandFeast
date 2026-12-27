@@ -5,10 +5,10 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Briefcase,
-  CalendarCheck,
   Check,
   ChevronDown,
   Clock,
+  LayoutDashboard,
   LoaderCircle,
   LogOut,
   Settings,
@@ -256,7 +256,7 @@ export function ManagerRequestAction({
 
 const ACCOUNT_ICONS: Record<AccountMenuItem["icon"], typeof UserRound> = {
   profile: UserRound,
-  bookings: CalendarCheck,
+  dashboard: LayoutDashboard,
   settings: Settings,
 };
 
