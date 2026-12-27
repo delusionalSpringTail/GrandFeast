@@ -169,7 +169,7 @@ export function MobileNav({
                 >
                   <LayoutDashboard aria-hidden="true" />
                   Dashboard
-                  <span className="rounded-full bg-primary-foreground/20 px-2 py-0.5 text-[11px] font-semibold">
+                  <span className="rounded-full bg-primary-foreground/20 px-2 py-0.5 text-[11px] font-semibold text-primary-foreground">
                     {ROLE_TAG_LABELS[normalizeRole(user.role)]}
                   </span>
                 </Link>

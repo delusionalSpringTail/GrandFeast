@@ -99,7 +99,7 @@ export function DashboardSidebar({
   return (
     <aside
       className={cn(
-        "sticky top-28 hidden h-[calc(100dvh-8.5rem)] shrink-0 flex-col overflow-y-auto rounded-3xl border border-border/80 bg-card/80 p-4 shadow-xs backdrop-blur lg:flex",
+        "sticky top-5 hidden h-[calc(100dvh-2.5rem)] shrink-0 flex-col overflow-y-auto rounded-3xl border border-border/80 bg-card/80 p-4 shadow-xs backdrop-blur lg:flex",
         collapsed ? "w-[4.9rem]" : "w-72",
       )}
     >

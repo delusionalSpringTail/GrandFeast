@@ -343,11 +343,14 @@ export function UserMenu({ user }: { user: NavbarUser }) {
         >
           <LayoutDashboard aria-hidden="true" />
           <span className="flex-1">Dashboard</span>
-          <span className="rounded-full bg-primary px-2 py-0.5 text-[11px] font-semibold text-primary-foreground">
+          {/* Light pill, not bg-primary: the menu item's focus style recolors
+              every descendant to text-accent-foreground, which was unreadable
+              dark-on-spruce. Accent-foreground stays legible on
+              primary-foreground in both themes, hovered or not. */}
+          <span className="rounded-full bg-primary-foreground px-2 py-0.5 text-[11px] font-semibold text-primary shadow-xs ring-1 ring-primary/20">
             {ROLE_TAG_LABELS[normalizeRole(user.role)]}
           </span>
         </DropdownMenuItem>
-
         {ACCOUNT_MENU_ITEMS.map((item) => {
           const Icon = ACCOUNT_ICONS[item.icon];
           const content = (

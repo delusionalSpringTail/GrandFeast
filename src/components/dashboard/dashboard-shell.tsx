@@ -27,7 +27,7 @@ export function DashboardShell({
 
   return (
     <DataStoreProvider>
-      <div className="mx-auto flex w-full max-w-[1600px] flex-1 gap-5 px-3 pb-10 sm:px-5 lg:px-8">
+      <div className="mx-auto flex min-h-dvh w-full max-w-[1600px] flex-1 gap-5 px-3 pb-10 sm:px-5 lg:px-8">
         <DashboardSidebar
           role={role}
           user={user}

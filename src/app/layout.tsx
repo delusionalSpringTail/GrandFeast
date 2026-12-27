@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
-import { Navbar } from "@/components/navbar/navbar";
+import { SiteChrome } from "@/components/site-chrome";
 import { Toaster } from "@/components/ui/sonner";
 
 const geistSans = Geist({
@@ -29,12 +29,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="flex min-h-full flex-col">
-        <Navbar />
         <Toaster position="top-center" richColors closeButton />
-        {/* Offset for the fixed floating navbar (bar + top gap + breathing room). */}
-        <div className="flex flex-1 flex-col pt-[5.75rem] sm:pt-24">
-          {children}
-        </div>
+        {/* Navbar + offset except standalone auth pages and /dashboard/**. */}
+        <SiteChrome>{children}</SiteChrome>
       </body>
     </html>
   );
