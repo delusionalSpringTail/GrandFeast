@@ -2,9 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 
-import { useSession } from "@/lib/auth-client";
+import { signOut, useSession } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
 import { AuthArea } from "./auth-area";
 import { BrandLogo } from "./brand-logo";
@@ -21,8 +21,32 @@ import { NAV_LINKS, isActiveRoute } from "./nav-config";
  */
 export function Navbar() {
   const pathname = usePathname();
+  const router = useRouter();
   const { data: session, isPending } = useSession();
-  const user = session?.user ?? null;
+  const sessionUser = session?.user ?? null;
+
+  // Blocked while signed in: hide account actions (skeleton footprint),
+  // sign out once, and land on /login?blocked=1. The ref guards against
+  // repeat effects / redirect loops while the session clears.
+  const isBlocked = sessionUser?.isBlocked === true;
+  const user = isBlocked ? null : sessionUser;
+  const authPending = isPending || isBlocked;
+  const blockedHandledFor = useRef<string | null>(null);
+  const blockedUserId = isBlocked ? sessionUser.id : null;
+
+  useEffect(() => {
+    if (!blockedUserId) return;
+    if (blockedHandledFor.current === blockedUserId) return;
+    blockedHandledFor.current = blockedUserId;
+
+    void (async () => {
+      await signOut().catch(() => {});
+      router.refresh();
+      if (pathname !== "/login") {
+        router.replace("/login?blocked=1");
+      }
+    })();
+  }, [blockedUserId, pathname, router]);
 
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
@@ -131,10 +155,10 @@ export function Navbar() {
 
           <div className="ml-auto flex items-center gap-2 justify-self-end lg:ml-0">
             <div className="hidden md:block">
-              <AuthArea user={user} isPending={isPending} pathname={pathname} />
+              <AuthArea user={user} isPending={authPending} pathname={pathname} />
             </div>
             <div className="lg:hidden">
-              <MobileNav user={user} isPending={isPending} pathname={pathname} />
+              <MobileNav user={user} isPending={authPending} pathname={pathname} />
             </div>
           </div>
         </div>

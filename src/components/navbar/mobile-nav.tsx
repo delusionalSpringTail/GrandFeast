@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { BrandLogo } from "./brand-logo";
 import { AUTH_LINKS, NAV_LINKS, isActiveRoute } from "./nav-config";
 import {
+  ManagerRequestAction,
   RoleBadge,
   UserAvatar,
   getDisplayName,
@@ -145,9 +146,15 @@ export function MobileNav({
                         {user.email}
                       </span>
                     ) : null}
+                    {user.phone ? (
+                      <span className="truncate text-xs text-muted-foreground tabular-nums">
+                        {user.phone}
+                      </span>
+                    ) : null}
                     <RoleBadge role={user.role} />
                   </div>
                 </div>
+                <ManagerRequestAction user={user} variant="sheet" />
                 <Button
                   type="button"
                   variant="destructive"

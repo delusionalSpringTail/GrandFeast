@@ -4,15 +4,19 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  Briefcase,
   CalendarCheck,
+  Check,
   ChevronDown,
+  Clock,
   LoaderCircle,
   LogOut,
   Settings,
   UserRound,
 } from "lucide-react";
 
-import { signOut } from "@/lib/auth-client";
+import { signOut, useSession } from "@/lib/auth-client";
+import { requestManagerRole } from "@/lib/actions/request-manager-role";
 import { cn } from "@/lib/utils";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
@@ -30,8 +34,17 @@ export type NavbarUser = {
   name?: string | null;
   email?: string | null;
   image?: string | null;
+  /** "user" | "admin" | "manager"; legacy/missing values count as "user". */
   role?: string | null;
+  phone?: string | null;
+  managerRequest?: boolean | null;
+  isBlocked?: boolean | null;
 };
+
+/** Admins/managers hold elevated access; everyone else is a regular user. */
+export function hasElevatedRole(user: NavbarUser): boolean {
+  return user.role === "admin" || user.role === "manager";
+}
 
 /** Display name with email-prefix fallback so the pill is never empty. */
 export function getDisplayName(user: NavbarUser): string {
@@ -82,7 +95,8 @@ export function UserAvatar({
 }
 
 function RoleBadge({ role }: { role?: string | null }) {
-  if (!role || role === "user") return null;
+  // Only elevated roles get a badge; regular (and legacy) users stay clean.
+  if (role !== "admin" && role !== "manager") return null;
   return (
     <span className="inline-flex w-fit shrink-0 items-center rounded-full bg-accent px-2 py-0.5 text-[11px] font-medium capitalize text-accent-foreground">
       {role}
@@ -115,6 +129,124 @@ export function useSignOut() {
   }
 
   return { isSigningOut, signOutAndRedirect };
+}
+
+/**
+ * "Request Manager Access" for regular users, shared by the desktop
+ * dropdown (`menu`) and the mobile sheet (`sheet`). Calls the
+ * requestManagerRole server action (the server re-checks the session,
+ * blocked flag, and role), shows inline feedback, then refetches the
+ * session so the UI flips to "Manager Request Pending" immediately.
+ * Renders nothing for admins/managers.
+ */
+export function ManagerRequestAction({
+  user,
+  variant,
+}: {
+  user: NavbarUser;
+  variant: "menu" | "sheet";
+}) {
+  const { refetch } = useSession();
+  const [status, setStatus] = useState<
+    "idle" | "sending" | "sent" | "error"
+  >("idle");
+  const [error, setError] = useState<string | null>(null);
+
+  if (hasElevatedRole(user)) return null;
+
+  const pending = user.managerRequest === true || status === "sent";
+
+  async function handleRequest() {
+    if (status === "sending" || pending) return;
+    setStatus("sending");
+    setError(null);
+    const result = await requestManagerRole();
+    if (result.ok) {
+      setStatus("sent");
+      await refetch();
+    } else {
+      setStatus("error");
+      setError(result.error);
+    }
+  }
+
+  if (pending) {
+    const content = (
+      <>
+        {status === "sent" ? (
+          <Check aria-hidden="true" />
+        ) : (
+          <Clock aria-hidden="true" />
+        )}
+        <span className="flex-1">Manager Request Pending</span>
+      </>
+    );
+    return variant === "menu" ? (
+      <DropdownMenuItem disabled className="rounded-xl px-2.5 py-2">
+        {content}
+      </DropdownMenuItem>
+    ) : (
+      <div className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-muted px-4 text-sm font-medium text-muted-foreground [&_svg]:size-4">
+        {content}
+      </div>
+    );
+  }
+
+  const label =
+    status === "sending" ? "Sending request…" : "Request Manager Access";
+  const icon =
+    status === "sending" ? (
+      <LoaderCircle
+        aria-hidden="true"
+        className="animate-spin motion-reduce:animate-none"
+      />
+    ) : (
+      <Briefcase aria-hidden="true" />
+    );
+
+  if (variant === "menu") {
+    return (
+      <DropdownMenuItem
+        closeOnClick={false}
+        disabled={status === "sending"}
+        onClick={() => void handleRequest()}
+        className="rounded-xl px-2.5 py-2"
+      >
+        {icon}
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span>{label}</span>
+          {error ? (
+            <span role="alert" className="text-xs text-destructive">
+              {error}
+            </span>
+          ) : null}
+        </span>
+      </DropdownMenuItem>
+    );
+  }
+
+  return (
+    <div className="space-y-2">
+      <button
+        type="button"
+        disabled={status === "sending"}
+        onClick={() => void handleRequest()}
+        className={cn(
+          "flex h-11 w-full items-center justify-center gap-2 rounded-full border border-border bg-card px-4 text-sm font-medium text-foreground shadow-xs outline-none transition-colors [&_svg]:size-4",
+          "hover:bg-accent/60 disabled:pointer-events-none disabled:opacity-60",
+          "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+        )}
+      >
+        {icon}
+        {label}
+      </button>
+      {error ? (
+        <p role="alert" className="text-center text-xs text-destructive">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
 }
 
 const ACCOUNT_ICONS: Record<AccountMenuItem["icon"], typeof UserRound> = {
@@ -186,6 +318,11 @@ export function UserMenu({ user }: { user: NavbarUser }) {
                     {user.email}
                   </span>
                 ) : null}
+                {user.phone ? (
+                  <span className="truncate text-xs text-muted-foreground tabular-nums">
+                    {user.phone}
+                  </span>
+                ) : null}
                 <RoleBadge role={user.role} />
               </span>
             </span>
@@ -225,6 +362,8 @@ export function UserMenu({ user }: { user: NavbarUser }) {
             </DropdownMenuItem>
           );
         })}
+
+        <ManagerRequestAction user={user} variant="menu" />
 
         <DropdownMenuSeparator />
 
