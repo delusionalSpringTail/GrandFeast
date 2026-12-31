@@ -94,7 +94,7 @@ export default async function HomePage() {
         </div>
       </section>
 
-      <section className="mx-auto w-full max-w-7xl px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
+      <section className="mx-auto w-full max-w-7xl px-4 py-14 sm:px-6 sm:py-16 lg:px-8 lg:py-20">
         <Reveal>
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
@@ -107,7 +107,7 @@ export default async function HomePage() {
           </div>
         </Reveal>
         {packages.length ? (
-          <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {packages.map((pkg, i) => (
               <Reveal key={pkg.id} delay={(i % 3) * 0.08} className="h-full">
                 <PackageCard pkg={pkg} />
@@ -127,12 +127,12 @@ export default async function HomePage() {
       </section>
 
       <section className="border-y border-border/70 bg-card/50">
-        <div className="mx-auto w-full max-w-7xl px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
+        <div className="mx-auto w-full max-w-7xl px-4 py-14 sm:px-6 sm:py-16 lg:px-8 lg:py-20">
           <Reveal>
             <p className="text-sm font-semibold uppercase tracking-[0.2em] text-primary">Simple by design</p>
             <h2 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">How GrandFeast works</h2>
           </Reveal>
-          <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {STEPS.map(({ Icon, title, text }, i) => (
               <Reveal key={title} delay={i * 0.08} className="h-full">
                 <div className="h-full rounded-3xl border border-border/80 bg-background p-6">
@@ -148,12 +148,12 @@ export default async function HomePage() {
       </section>
 
       {categories.length ? (
-        <section className="mx-auto w-full max-w-7xl px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
+        <section className="mx-auto w-full max-w-7xl px-4 py-14 sm:px-6 sm:py-16 lg:px-8 lg:py-20">
           <Reveal>
             <p className="text-sm font-semibold uppercase tracking-[0.2em] text-primary">Every occasion</p>
             <h2 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">Popular catering categories</h2>
           </Reveal>
-          <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {categories.map((cat, i) => (
               <Reveal key={cat.id} delay={(i % 3) * 0.06}>
                 <Link href={`/packages?category=${cat.id}`} className="group flex h-full items-start gap-4 rounded-3xl border border-border/80 bg-card p-6 transition hover:-translate-y-0.5 hover:shadow-md motion-reduce:transition-none motion-reduce:hover:translate-y-0">
@@ -177,9 +177,9 @@ export default async function HomePage() {
       ) : null}
 
       <section className="border-y border-border/70 bg-primary text-primary-foreground">
-        <div className="mx-auto w-full max-w-7xl px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
+        <div className="mx-auto w-full max-w-7xl px-4 py-14 sm:px-6 sm:py-16 lg:px-8 lg:py-20">
           <Reveal><h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">Why choose GrandFeast?</h2></Reveal>
-          <div className="mt-10 grid gap-8 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="mt-8 grid gap-8 sm:grid-cols-2 lg:grid-cols-5">
             {PILLARS.map(({ Icon, title, text }, i) => (
               <Reveal key={title} delay={i * 0.06}>
                 <Icon className="size-8 opacity-90" />
@@ -192,12 +192,12 @@ export default async function HomePage() {
       </section>
 
       {testimonials.length ? (
-        <section className="mx-auto w-full max-w-7xl px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
+        <section className="mx-auto w-full max-w-7xl px-4 py-14 sm:px-6 sm:py-16 lg:px-8 lg:py-20">
           <Reveal>
             <p className="text-sm font-semibold uppercase tracking-[0.2em] text-primary">From our guests</p>
             <h2 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">Events people still talk about</h2>
           </Reveal>
-          <div className="mt-10 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-8 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
             {testimonials.map((review, i) => (
               <Reveal key={review.id} delay={(i % 3) * 0.08} className="h-full">
                 <figure className="flex h-full flex-col rounded-3xl border border-border/80 bg-card p-6">
@@ -219,7 +219,7 @@ export default async function HomePage() {
         </section>
       ) : null}
 
-      <section className="mx-auto w-full max-w-7xl px-4 pb-20 sm:px-6 lg:px-8">
+      <section className="mx-auto w-full max-w-7xl px-4 pt-12 pb-16 sm:px-6 lg:px-8 lg:pt-16 lg:pb-20">
         <Reveal>
           <div className="overflow-hidden rounded-[2rem] bg-accent px-6 py-14 text-center text-accent-foreground sm:px-12">
             <ChefHat className="mx-auto size-12" />
