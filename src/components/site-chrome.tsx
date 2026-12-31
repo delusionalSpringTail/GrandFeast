@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { usePathname } from "next/navigation";
 
 import { Navbar } from "@/components/navbar/navbar";
+import { Footer } from "@/components/footer/footer";
 
 /** Exact routes that render as standalone pages, without the site navbar. */
 const STANDALONE_ROUTES = new Set(["/login", "/register"]);
@@ -31,6 +32,7 @@ export function SiteChrome({ children }: { children: ReactNode }) {
       {/* Offset for the fixed floating navbar (bar + top gap + breathing room). */}
       <div className="flex flex-1 flex-col pt-[5.75rem] sm:pt-24">
         {children}
+        <Footer />
       </div>
     </>
   );
