@@ -44,3 +44,4 @@ next-env.d.ts
 # agent skills (local only)
 /.agents/
 skills-lock.json
+/.claude
