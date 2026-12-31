@@ -65,6 +65,9 @@ export function Navbar() {
     left: number;
     width: number;
   } | null>(null);
+  // No slide animation until the first real measurement lands, so the
+  // pill never glides in from a wrong initial position on first paint.
+  const [indicatorReady, setIndicatorReady] = useState(false);
 
   useEffect(() => {
     const rail = railRef.current;
@@ -80,10 +83,16 @@ export function Navbar() {
         setIndicator(null);
         return;
       }
+      // Measure against the rail itself. offsetLeft is relative to the
+      // nearest positioned ancestor (the <li>), not the rail, which
+      // pinned the pill to the rail's left edge at the active width.
+      const railRect = rail.getBoundingClientRect();
+      const linkRect = activeLink.getBoundingClientRect();
       setIndicator({
-        left: activeLink.offsetLeft,
-        width: activeLink.offsetWidth,
+        left: linkRect.left - railRect.left,
+        width: linkRect.width,
       });
+      requestAnimationFrame(() => setIndicatorReady(true));
     };
 
     measure();
@@ -118,7 +127,10 @@ export function Navbar() {
               <span
                 aria-hidden="true"
                 className={cn(
-                  "absolute top-1 bottom-1 rounded-full bg-primary shadow-sm transition-[left,width,opacity] duration-300 ease-out motion-reduce:transition-none",
+                  "absolute top-1 bottom-1 rounded-full bg-primary shadow-sm ease-out motion-reduce:transition-none",
+                  indicatorReady
+                    ? "transition-[left,width,opacity] duration-300"
+                    : "transition-none",
                   indicator ? "opacity-100" : "opacity-0",
                 )}
                 style={
