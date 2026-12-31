@@ -201,7 +201,7 @@ export function AdminPackages() {
         <EmptyState icon={Package} title="No packages match" description="Adjust the search or filters to see more packages." />
       ) : (
         <div className={tableWrapCls}>
-          <Table className="min-w-[900px]">
+          <Table className="min-w-[680px] [&_tr>*:nth-child(3)]:max-xl:hidden [&_tr>*:nth-child(6)]:max-xl:hidden">
             <TableHeader>
               <TableRow>
                 <TableHead>Package</TableHead>

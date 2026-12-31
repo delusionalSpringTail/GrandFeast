@@ -103,7 +103,7 @@ export function AssistantWidget() {
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-label={open ? "Close GrandFeast Assistant" : "Open GrandFeast Assistant"}
-        className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-full bg-primary px-5 py-3.5 text-sm font-semibold text-primary-foreground shadow-xl transition hover:opacity-90"
+        className="fixed right-4 bottom-4 z-50 flex items-center gap-2 rounded-full bg-primary p-3.5 text-sm font-semibold text-primary-foreground shadow-xl transition hover:opacity-90 sm:right-5 sm:bottom-5 sm:px-5"
       >
         {open ? <X className="size-5" /> : <MessageCircle className="size-5" />}
         <span className="hidden sm:inline">{open ? "Close" : "Ask GrandFeast"}</span>

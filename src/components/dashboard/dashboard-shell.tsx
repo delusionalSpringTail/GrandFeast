@@ -9,9 +9,12 @@ import { DashboardSidebar } from "./sidebar";
 import { DashboardTopbar } from "./topbar";
 
 /**
- * Shared role workspace shell: collapsible sidebar
- * (lg+) + sticky topbar with mobile drawer. Rendered by each role layout
- * after the server guard has authorized the session.
+ * Shared role workspace shell: sidebar attached flush to the left edge
+ * at full viewport height (lg+, collapsible) + sticky topbar with
+ * mobile drawer. The content column owns the page padding so the
+ * topbar sits at the identical offset on every dashboard route.
+ * Rendered by each role layout after the server guard has authorized
+ * the session.
  */
 export function DashboardShell({
   role,
@@ -25,14 +28,14 @@ export function DashboardShell({
   const [collapsed, setCollapsed] = useState(false);
 
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-[1600px] flex-1 gap-5 px-3 pb-10 sm:px-5 lg:px-8">
+    <div className="flex min-h-dvh w-full flex-1">
       <DashboardSidebar
         role={role}
         user={user}
         collapsed={collapsed}
         onToggleCollapsed={() => setCollapsed((value) => !value)}
       />
-      <div className="flex min-w-0 flex-1 flex-col gap-5">
+      <div className="flex min-w-0 flex-1 flex-col gap-5 px-3 pb-10 sm:px-5 lg:px-8">
         <DashboardTopbar role={role} user={user} />
         <main className="min-w-0 flex-1">{children}</main>
       </div>

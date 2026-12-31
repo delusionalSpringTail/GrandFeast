@@ -155,7 +155,7 @@ export function AdminCustomers() {
         <EmptyState icon={Users} title="No customers found" description="Try a different name, email, or role filter." />
       ) : (
         <div className={tableWrapCls}>
-          <Table className="min-w-[920px]">
+          <Table className="min-w-[680px] [&_tr>*:nth-child(2)]:max-xl:hidden [&_tr>*:nth-child(3)]:max-xl:hidden [&_tr>*:nth-child(7)]:max-xl:hidden">
             <TableHeader>
               <TableRow>
                 <TableHead>Customer</TableHead>

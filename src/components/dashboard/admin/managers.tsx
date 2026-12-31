@@ -163,7 +163,7 @@ export function AdminManagers() {
             <EmptyState icon={Briefcase} title="No managers yet" description="Approve an access request or authorize a manager by email." />
           ) : (
             <div className={tableWrapCls}>
-              <Table className="min-w-[820px]">
+              <Table className="min-w-[640px] [&_tr>*:nth-child(2)]:max-xl:hidden [&_tr>*:nth-child(5)]:max-xl:hidden">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Manager</TableHead>
@@ -224,7 +224,7 @@ export function AdminManagers() {
             <EmptyState icon={Briefcase} title="No pending requests" description="Customers who request manager access will appear here." />
           ) : (
             <div className={tableWrapCls}>
-              <Table className="min-w-[640px]">
+              <Table className="min-w-[520px]">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Customer</TableHead>

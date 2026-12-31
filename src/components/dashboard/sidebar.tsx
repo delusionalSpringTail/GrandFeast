@@ -65,7 +65,7 @@ export function SidebarNav({
                   collapsed && "justify-center px-0",
                   active
                     ? "bg-primary text-primary-foreground shadow-xs"
-                    : "text-muted-foreground hover:bg-accent/70 hover:text-foreground",
+                    : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
                 )}
               >
                 <Icon aria-hidden="true" className="size-[1.1rem] shrink-0" />
@@ -95,7 +95,7 @@ export function DashboardSidebar({
   return (
     <aside
       className={cn(
-        "sticky top-5 hidden h-[calc(100dvh-2.5rem)] shrink-0 flex-col overflow-y-auto rounded-3xl border border-border/80 bg-card/80 p-4 shadow-xs backdrop-blur lg:flex",
+        "sticky top-0 hidden h-dvh shrink-0 flex-col overflow-y-auto border-r border-border/80 bg-card/80 p-4 backdrop-blur lg:flex",
         collapsed ? "w-[4.9rem]" : "w-72",
       )}
     >

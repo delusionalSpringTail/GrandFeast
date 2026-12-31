@@ -64,7 +64,7 @@ export function DashboardTopbar({
   }
 
   return (
-    <div className="sticky top-0 z-30 bg-background/85 pt-3 backdrop-blur-xl sm:pt-5">
+    <div className="sticky top-0 z-30 bg-background/85 pt-5 backdrop-blur-xl">
       <div className="flex items-center gap-3 rounded-3xl border border-border/80 bg-card/80 px-4 py-3 shadow-xs sm:px-5">
         <Sheet open={open} onOpenChange={setOpen}>
           <SheetTrigger
@@ -72,7 +72,7 @@ export function DashboardTopbar({
               <button
                 type="button"
                 aria-label="Open dashboard menu"
-                className="flex size-10 shrink-0 items-center justify-center rounded-full border border-border bg-card text-foreground outline-none transition-colors hover:bg-accent/70 focus-visible:ring-2 focus-visible:ring-ring lg:hidden"
+                className="flex size-10 shrink-0 items-center justify-center rounded-full border border-border bg-card text-foreground outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring lg:hidden"
               />
             }
           >
@@ -95,7 +95,7 @@ export function DashboardTopbar({
             <Link
               href="/"
               onClick={() => setOpen(false)}
-              className="mt-5 flex min-h-11 items-center gap-2.5 rounded-full px-3.5 text-sm font-medium text-muted-foreground outline-none transition-colors hover:bg-accent/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="mt-5 flex min-h-11 items-center gap-2.5 rounded-full px-3.5 text-sm font-medium text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
               <ArrowLeft aria-hidden="true" className="size-4" />
               Back to Site

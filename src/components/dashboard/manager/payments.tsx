@@ -131,7 +131,7 @@ export function ManagerPayments() {
             Completed — awaiting payment
           </h2>
           <div className={tableWrapCls}>
-            <table className="w-full min-w-[640px] text-sm">
+            <table className="w-full min-w-[540px] text-sm">
               <thead>
                 <tr className="border-b border-border/70 text-left text-xs tracking-wide text-muted-foreground uppercase">
                   <th className="px-5 py-3 font-semibold">Booking</th>
@@ -189,7 +189,7 @@ export function ManagerPayments() {
           />
         ) : (
           <div className={tableWrapCls}>
-            <table className="w-full min-w-[720px] text-sm">
+            <table className="w-full min-w-[600px] text-sm">
               <thead>
                 <tr className="border-b border-border/70 text-left text-xs tracking-wide text-muted-foreground uppercase">
                   <th className="px-5 py-3 font-semibold">Transaction</th>

@@ -201,7 +201,7 @@ export function AdminBookings() {
         />
       ) : (
         <div className={tableWrapCls}>
-          <Table className="min-w-[980px]">
+          <Table className="min-w-[720px] [&_tr>*:nth-child(3)]:max-xl:hidden [&_tr>*:nth-child(6)]:max-xl:hidden">
             <TableHeader>
               <TableRow>
                 <TableHead>Ref</TableHead>

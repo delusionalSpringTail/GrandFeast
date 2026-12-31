@@ -128,5 +128,9 @@
     @apply font-sans;
     /* Keep anchored content clear of the fixed floating navbar. */
     scroll-padding-top: 6.5rem;
+    /* Reserve the scrollbar track on every page so short pages (no
+       scrollbar) and long pages (scrollbar) share the same content
+       width — no sideways shift between dashboard routes. */
+    scrollbar-gutter: stable;
   }
 }

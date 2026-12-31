@@ -129,7 +129,7 @@ export function AdminTransactions() {
           <EmptyState icon={ArrowDownCircle} title="Nothing awaiting payment" description="Every completed event has been settled." />
         ) : (
           <div className={tableWrapCls}>
-            <Table className="min-w-[760px]">
+            <Table className="min-w-[620px] [&_tr>*:nth-child(3)]:max-xl:hidden">
               <TableHeader>
                 <TableRow>
                   <TableHead>Booking</TableHead>
@@ -165,7 +165,7 @@ export function AdminTransactions() {
         <EmptyState icon={Wallet} title="No transactions" description="No payments match this status filter." />
       ) : (
         <div className={tableWrapCls}>
-          <Table className="min-w-[880px]">
+          <Table className="min-w-[680px] [&_tr>*:nth-child(4)]:max-xl:hidden [&_tr>*:nth-child(6)]:max-xl:hidden">
             <TableHeader>
               <TableRow>
                 <TableHead>Transaction</TableHead>
