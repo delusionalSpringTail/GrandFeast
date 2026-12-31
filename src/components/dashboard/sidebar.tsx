@@ -8,9 +8,7 @@ import {
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
-  RotateCcw,
 } from "lucide-react";
-import { toast } from "sonner";
 
 import { cn } from "@/lib/utils";
 import { BrandLogo } from "@/components/navbar/brand-logo";
@@ -20,7 +18,6 @@ import {
   useSignOut,
 } from "@/components/navbar/user-menu";
 import type { DashboardSessionUser } from "@/lib/dashboard/auth-guard";
-import { useDashboardStore } from "@/lib/dashboard/data-store-provider";
 import {
   DASHBOARD_NAV,
   WORKSPACE_LABELS,
@@ -94,7 +91,6 @@ export function DashboardSidebar({
   onToggleCollapsed: () => void;
 }) {
   const { isSigningOut, signOutAndRedirect } = useSignOut();
-  const { actions } = useDashboardStore();
 
   return (
     <aside
@@ -183,19 +179,6 @@ export function DashboardSidebar({
             )}
             {!collapsed ? "Sign out" : null}
           </button>
-          {!collapsed ? (
-            <button
-              type="button"
-              onClick={() => {
-                actions.resetDemoData();
-                toast.success("Demo data reset to the seeded state");
-              }}
-              className="flex min-h-9 items-center gap-2.5 rounded-full px-3 text-xs font-medium text-muted-foreground/80 outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <RotateCcw aria-hidden="true" className="size-3.5 shrink-0" />
-              Reset demo data
-            </button>
-          ) : null}
         </div>
       </div>
     </aside>

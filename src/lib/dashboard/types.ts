@@ -1,10 +1,9 @@
 /**
  * Dashboard domain types.
  *
- * TODO(real-db): these shapes mirror the planned Mongo collections
- * (`categories`, `packages`, `bookings`, `transactions`, plus Better Auth
- * `user`). When real tables land, keep these types and swap the seeded
- * store in `data-store-provider.tsx` for API/server-action calls.
+ * These shapes mirror the Express API resources (categories, packages in
+ * the `services` collection, bookings, payments, plus Better Auth `user`);
+ * `api-hooks.ts` maps API responses into them.
  */
 
 export type UserRole = "user" | "admin" | "manager";
