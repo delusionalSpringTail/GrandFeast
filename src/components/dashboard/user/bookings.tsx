@@ -18,15 +18,21 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EmptyState } from "@/components/dashboard/empty-state";
 import { EventStepper } from "@/components/dashboard/event-stepper";
 import { StatusBadge } from "@/components/dashboard/status-badge";
+import {
+  fetchMyBookings,
+  fetchMyPayments,
+  useApiResource,
+} from "@/lib/dashboard/api-hooks";
 import { formatCurrency, formatDateTime } from "@/lib/dashboard/format";
 import type { Booking } from "@/lib/dashboard/types";
 import { PageHeader, tableWrapCls } from "../admin/shared";
-import { BookingMeta, packageById, userById } from "../manager/shared";
 import {
   ACTIVE_STATUSES,
+  BookingMeta,
   CancelBookingButton,
+  DashboardError,
+  DashboardLoading,
   PayInFullButton,
-  useCustomerScope,
 } from "./shared";
 
 const TABS = [
@@ -58,7 +64,13 @@ function matchesTab(booking: Booking, tab: TabValue): boolean {
 }
 
 export function UserBookings() {
-  const { data, bookings, transactions } = useCustomerScope();
+  const bookingsRes = useApiResource("my-bookings", fetchMyBookings);
+  const paymentsRes = useApiResource("my-payments", fetchMyPayments);
+  const bookings = useMemo(() => bookingsRes.data ?? [], [bookingsRes.data]);
+  const transactions = useMemo(
+    () => paymentsRes.data ?? [],
+    [paymentsRes.data],
+  );
   const [tab, setTab] = useState<TabValue>("all");
 
   const counts = useMemo(() => {
@@ -75,6 +87,18 @@ export function UserBookings() {
   }, [bookings, transactions]);
 
   const visible = bookings.filter((b) => matchesTab(b, tab));
+
+  if (bookingsRes.loading && !bookingsRes.data) {
+    return <DashboardLoading label="Loading your bookings" />;
+  }
+  if (bookingsRes.error && !bookingsRes.data) {
+    return (
+      <DashboardError
+        message={bookingsRes.error}
+        onRetry={() => void bookingsRes.refetch()}
+      />
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -115,7 +139,14 @@ export function UserBookings() {
       </Tabs>
 
       {tab === "payments" ? (
-        transactions.length === 0 ? (
+        paymentsRes.loading && !paymentsRes.data ? (
+          <DashboardLoading label="Loading payment history" />
+        ) : paymentsRes.error && !paymentsRes.data ? (
+          <DashboardError
+            message={paymentsRes.error}
+            onRetry={() => void paymentsRes.refetch()}
+          />
+        ) : transactions.length === 0 ? (
           <EmptyState
             icon={ReceiptText}
             title="No payments yet"
@@ -192,19 +223,18 @@ export function UserBookings() {
       ) : (
         <ul className="space-y-4">
           {visible.map((booking) => {
-            const manager = userById(data, booking.managerId);
-            const pkg = packageById(data, booking.packageId);
+            const manager = booking.manager;
             return (
               <li key={booking.id}>
                 <Card className="rounded-3xl border-border/80 bg-card/90 shadow-xs">
                   <CardContent className="space-y-4 p-5">
                     <div className="flex flex-wrap items-start gap-3">
                       <div className="min-w-0 flex-1">
-                        <BookingMeta booking={booking} data={data} />
+                        <BookingMeta booking={booking} />
                         <p className="mt-1 text-xs text-muted-foreground">
                           {manager?.businessName ?? manager?.name ?? "Manager"}
-                          {pkg
-                            ? ` · ${formatCurrency(pkg.pricePerGuest)} per guest`
+                          {booking.pricePerGuest
+                            ? ` · ${formatCurrency(booking.pricePerGuest)} per guest`
                             : ""}
                         </p>
                       </div>
@@ -234,7 +264,7 @@ export function UserBookings() {
                         View details
                       </Link>
                       <PayInFullButton booking={booking} />
-                      <CancelBookingButton booking={booking} />
+                      <CancelBookingButton booking={booking} onChanged={bookingsRes.refetch} />
                       {booking.status !== "Pending" &&
                       booking.status !== "Completed" &&
                       booking.status !== "Cancelled" &&

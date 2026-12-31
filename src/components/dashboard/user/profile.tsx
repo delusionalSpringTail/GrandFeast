@@ -1,16 +1,21 @@
 "use client";
 
 import { useState } from "react";
-import { Briefcase, Clock } from "lucide-react";
+import { Briefcase, Clock, LoaderCircle } from "lucide-react";
 import { toast } from "sonner";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatusBadge } from "@/components/dashboard/status-badge";
+import {
+  fetchCustomerAnalytics,
+  fetchMe,
+  requestManagerAccess,
+  updateMe,
+  useApiResource,
+} from "@/lib/dashboard/api-hooks";
 import { formatCurrency, formatDate } from "@/lib/dashboard/format";
-import { DEMO_CUSTOMER_ID } from "@/lib/dashboard/mock-data";
-import type { DashboardUser } from "@/lib/dashboard/types";
 import {
   DetailRow,
   PageHeader,
@@ -18,31 +23,56 @@ import {
   inputCls,
   labelCls,
 } from "../admin/shared";
-import { useCustomerScope } from "./shared";
+import {
+  DashboardError,
+  DashboardLoading,
+  useCustomerIdentity,
+} from "./shared";
 
 /**
- * Customer profile.
- *
- * TODO(real-db): persist name/phone/image through Better Auth `updateUser`
- * once the dashboard reads the real session user, and wire the manager
- * request button to the requestManagerRole server action. Deliberately
- * NOT mutating the real signed-in account with demo persona data.
+ * Customer profile — real identity from GET /api/me (session role/request
+ * status), saved via PATCH /api/me; manager access via
+ * POST /api/me/manager-request.
  */
 export function UserProfile() {
-  const { actions, bookings, transactions, me } = useCustomerScope();
-  const [form, setForm] = useState(() => ({
-    name: me?.name ?? "",
-    phone: me?.phone ?? "",
-    image: me?.image ?? "",
-  }));
+  const { user: sessionUser } = useCustomerIdentity();
+  const meRes = useApiResource("me", fetchMe);
+  const statsRes = useApiResource("customer-analytics", fetchCustomerAnalytics);
+  const me = meRes.data;
+  const [form, setForm] = useState({ name: "", phone: "", image: "" });
+  const [formSeededFor, setFormSeededFor] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [requesting, setRequesting] = useState(false);
 
+  // Seed the form once per loaded profile (React's adjust-state-on-render
+  // pattern; not on every refetch, so in-progress edits survive).
+  if (me && formSeededFor !== me.id) {
+    setForm({
+      name: me.name ?? "",
+      phone: me.phone ?? "",
+      image: me.image ?? "",
+    });
+    setFormSeededFor(me.id);
+  }
+
+  if (meRes.loading && !me) {
+    return <DashboardLoading label="Loading your profile" />;
+  }
+  if (meRes.error && !me) {
+    return (
+      <DashboardError message={meRes.error} onRetry={() => void meRes.refetch()} />
+    );
+  }
   if (!me) return null;
 
-  const totalPaid = transactions
-    .filter((t) => t.status === "Successful")
-    .reduce((sum, t) => sum + t.amount, 0);
+  const totalPaid = statsRes.data?.totalAmountPaid ?? 0;
+  const bookingsCount = statsRes.data?.totalBookings ?? 0;
+  const role = me.role ?? sessionUser?.role ?? "user";
+  const managerRequest =
+    me.managerRequest || Boolean(sessionUser?.managerRequest);
 
-  function save() {
+  async function save() {
+    if (saving) return;
     if (form.name.trim().length < 2) {
       toast.error("Please enter your full name");
       return;
@@ -52,12 +82,40 @@ export function UserProfile() {
       toast.error("Enter a valid phone number, e.g. +880 1XXX-XXXXXX");
       return;
     }
-    actions.updateUserProfile(DEMO_CUSTOMER_ID, {
-      name: form.name.trim(),
-      phone: phone || undefined,
-      image: form.image.trim() || undefined,
-    } satisfies Partial<DashboardUser>);
-    toast.success("Profile saved");
+    setSaving(true);
+    try {
+      await updateMe({
+        name: form.name.trim(),
+        phone: phone || null,
+        image: form.image.trim() || null,
+      });
+      toast.success("Profile saved");
+      await meRes.refetch();
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not save profile. Please retry.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function requestManager() {
+    if (requesting) return;
+    setRequesting(true);
+    try {
+      await requestManagerAccess();
+      toast.success("Manager access requested — an admin will review it");
+      await meRes.refetch();
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Could not send the request. Please retry.",
+      );
+    } finally {
+      setRequesting(false);
+    }
   }
 
   return (
@@ -167,9 +225,13 @@ export function UserProfile() {
 
             <Button
               type="button"
+              disabled={saving}
               className="h-11 rounded-full px-6"
-              onClick={save}
+              onClick={() => void save()}
             >
+              {saving ? (
+                <LoaderCircle aria-hidden="true" className="animate-spin" />
+              ) : null}
               Save changes
             </Button>
           </CardContent>
@@ -183,15 +245,15 @@ export function UserProfile() {
             <CardContent>
               <dl className="divide-y divide-border/60">
                 <DetailRow label="Role">
-                  <span className="capitalize">{me.role}</span>
+                  <span className="capitalize">{role}</span>
                 </DetailRow>
                 <DetailRow label="Member since">
                   <span className="tabular-nums">
-                    {formatDate(me.joinedAt)}
+                    {me.joinedAt ? formatDate(me.joinedAt) : "—"}
                   </span>
                 </DetailRow>
                 <DetailRow label="Bookings">
-                  <span className="tabular-nums">{bookings.length}</span>
+                  <span className="tabular-nums">{bookingsCount}</span>
                 </DetailRow>
                 <DetailRow label="Total paid">
                   <span className="tabular-nums">
@@ -210,7 +272,7 @@ export function UserProfile() {
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
-              {me.managerRequest ? (
+              {managerRequest ? (
                 <>
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-accent px-3 py-1 text-xs font-semibold text-accent-foreground">
                     <Clock aria-hidden="true" className="size-3.5" />
@@ -230,14 +292,13 @@ export function UserProfile() {
                   <Button
                     type="button"
                     variant="outline"
+                    disabled={requesting}
                     className="h-11 w-full rounded-full"
-                    onClick={() => {
-                      actions.requestManagerAccess(DEMO_CUSTOMER_ID);
-                      toast.success(
-                        "Manager access requested — an admin will review it",
-                      );
-                    }}
+                    onClick={() => void requestManager()}
                   >
+                    {requesting ? (
+                      <LoaderCircle aria-hidden="true" className="animate-spin" />
+                    ) : null}
                     Request Manager Access
                   </Button>
                 </>

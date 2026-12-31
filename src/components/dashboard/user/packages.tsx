@@ -1,9 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Leaf, SearchX, Star, Users } from "lucide-react";
+import { Leaf, LoaderCircle, SearchX, Star, Users } from "lucide-react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -18,9 +18,15 @@ import {
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { EmptyState } from "@/components/dashboard/empty-state";
+import {
+  createBooking,
+  fetchCatalogPackages,
+  fetchCategories,
+  fetchPackageDetail,
+  useApiResource,
+  type CatalogPackage,
+} from "@/lib/dashboard/api-hooks";
 import { formatCurrency } from "@/lib/dashboard/format";
-import { DEMO_CUSTOMER_ID } from "@/lib/dashboard/mock-data";
-import type { CateringPackage } from "@/lib/dashboard/types";
 import { cn } from "@/lib/utils";
 import {
   CategoryIcon,
@@ -29,33 +35,36 @@ import {
   inputCls,
   labelCls,
 } from "../admin/shared";
-import { FixedPriceNote, userById } from "../manager/shared";
-import { MenuItemsGrouped, categoryName, useCustomerScope } from "./shared";
+import {
+  DashboardError,
+  DashboardLoading,
+  FixedPriceNote,
+  MenuItemsGrouped,
+} from "./shared";
 
 export function UserPackages() {
-  const { data, catalog } = useCustomerScope();
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [categoryId, setCategoryId] = useState("all");
-  const [selected, setSelected] = useState<CateringPackage | null>(null);
+  const [selected, setSelected] = useState<CatalogPackage | null>(null);
 
-  const categories = useMemo(
+  // Search/category run on the server (GET /api/packages?search&category).
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(search.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  const categoriesRes = useApiResource("categories", fetchCategories);
+  const catalogRes = useApiResource(
+    `catalog:${debouncedSearch}:${categoryId}`,
     () =>
-      data.categories.filter((c) =>
-        catalog.some((p) => p.categoryId === c.id),
-      ),
-    [data.categories, catalog],
+      fetchCatalogPackages({
+        search: debouncedSearch || undefined,
+        category: categoryId === "all" ? undefined : categoryId,
+      }),
   );
-
-  const filtered = catalog.filter((pkg) => {
-    if (categoryId !== "all" && pkg.categoryId !== categoryId) return false;
-    const q = search.trim().toLowerCase();
-    if (!q) return true;
-    const manager = userById(data, pkg.managerId);
-    return [pkg.name, pkg.description, manager?.businessName ?? "", categoryName(data, pkg.categoryId)]
-      .join(" ")
-      .toLowerCase()
-      .includes(q);
-  });
+  const categories = categoriesRes.data ?? [];
+  const filtered = catalogRes.data ?? [];
 
   return (
     <div className="space-y-6">
@@ -93,7 +102,14 @@ export function UserPackages() {
         </div>
       </div>
 
-      {filtered.length === 0 ? (
+      {catalogRes.loading && !catalogRes.data ? (
+        <DashboardLoading label="Loading packages" />
+      ) : catalogRes.error && !catalogRes.data ? (
+        <DashboardError
+          message={catalogRes.error}
+          onRetry={() => void catalogRes.refetch()}
+        />
+      ) : filtered.length === 0 ? (
         <EmptyState
           icon={SearchX}
           title="No packages match"
@@ -115,10 +131,8 @@ export function UserPackages() {
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {filtered.map((pkg) => {
-            const manager = userById(data, pkg.managerId);
-            const category = data.categories.find(
-              (c) => c.id === pkg.categoryId,
-            );
+            const manager = pkg.manager;
+            const category = categories.find((c) => c.id === pkg.categoryId);
             return (
               <Card
                 key={pkg.id}
@@ -148,7 +162,7 @@ export function UserPackages() {
                       <p className="truncate text-xs text-muted-foreground">
                         {manager?.businessName ?? manager?.name ?? "GrandFeast manager"}
                         {" · "}
-                        {categoryName(data, pkg.categoryId)}
+                        {category?.name ?? pkg.categoryName ?? "Catering"}
                       </p>
                     </div>
                     {pkg.rating ? (
@@ -244,22 +258,32 @@ function FilterPill({
 }
 
 function PackageDetailDialog({
-  pkg,
+  pkg: selectedPkg,
   onClose,
 }: {
-  pkg: CateringPackage | null;
+  pkg: CatalogPackage | null;
   onClose: () => void;
 }) {
-  const { data, actions } = useCustomerScope();
   const router = useRouter();
+  // Refresh the full detail (menu, manager, category) from the API.
+  const detailRes = useApiResource(
+    selectedPkg ? `package:${selectedPkg.id}` : "package:none",
+    () =>
+      selectedPkg
+        ? fetchPackageDetail(selectedPkg.id)
+        : Promise.resolve(null),
+  );
+  const pkg = detailRes.data ?? selectedPkg;
+  const [eventType, setEventType] = useState("");
   const [eventDate, setEventDate] = useState("");
   const [eventTime, setEventTime] = useState("18:00");
   const [venue, setVenue] = useState("");
   const [guestCount, setGuestCount] = useState("");
   const [notes, setNotes] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [submitting, setSubmitting] = useState(false);
 
-  const manager = pkg ? userById(data, pkg.managerId) : undefined;
+  const manager = pkg?.manager;
   const guests = Number.parseInt(guestCount, 10);
   const total =
     pkg && Number.isFinite(guests) && guests > 0
@@ -268,6 +292,7 @@ function PackageDetailDialog({
   const today = new Date().toISOString().slice(0, 10);
 
   function reset() {
+    setEventType("");
     setEventDate("");
     setEventTime("18:00");
     setVenue("");
@@ -276,9 +301,10 @@ function PackageDetailDialog({
     setErrors({});
   }
 
-  function submit() {
-    if (!pkg) return;
+  async function submit() {
+    if (!pkg || submitting) return;
     const next: Record<string, string> = {};
+    if (!eventType.trim()) next.eventType = "Tell us the event type.";
     if (!eventDate) next.eventDate = "Choose your event date.";
     else if (eventDate < today)
       next.eventDate = "Event date must be in the future.";
@@ -291,21 +317,31 @@ function PackageDetailDialog({
     setErrors(next);
     if (Object.keys(next).length > 0) return;
 
-    const id = actions.addBooking({
-      customerId: DEMO_CUSTOMER_ID,
-      managerId: pkg.managerId,
-      packageId: pkg.id,
-      eventDate,
-      eventTime,
-      venue: venue.trim(),
-      guestCount: guests,
-      notes: notes.trim() || undefined,
-      totalAmount: total,
-    });
-    toast.success("Booking request sent — the manager will confirm shortly");
-    reset();
-    onClose();
-    router.push(`/dashboard/user/bookings/${id}`);
+    setSubmitting(true);
+    try {
+      // Server computes the fixed total from the stored package price.
+      const booking = await createBooking({
+        packageId: pkg.id,
+        eventDate,
+        eventTime: eventTime || undefined,
+        venue: venue.trim(),
+        eventType: eventType.trim(),
+        guestCount: guests,
+        notes: notes.trim() || undefined,
+      });
+      toast.success("Booking request sent — the manager will confirm shortly");
+      reset();
+      onClose();
+      router.push(`/dashboard/user/bookings/${booking.id}`);
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Could not send the booking request. Please retry.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -325,7 +361,7 @@ function PackageDetailDialog({
               <DialogTitle>{pkg.name}</DialogTitle>
               <DialogDescription>
                 {manager?.businessName ?? manager?.name} ·{" "}
-                {categoryName(data, pkg.categoryId)} ·{" "}
+                {pkg.categoryName ?? "Catering"} ·{" "}
                 {formatCurrency(pkg.pricePerGuest)} per guest ·{" "}
                 {pkg.minGuests}–{pkg.maxGuests} guests
                 {pkg.rating ? ` · ★ ${pkg.rating.toFixed(1)}` : ""}
@@ -358,12 +394,27 @@ function PackageDetailDialog({
                 noValidate
                 onSubmit={(e) => {
                   e.preventDefault();
-                  submit();
+                  void submit();
                 }}
               >
                 <h3 className="text-sm font-semibold text-foreground">
                   Request booking
                 </h3>
+                <div className="space-y-1.5">
+                  <label htmlFor="bk-event-type" className={labelCls}>
+                    Event type
+                  </label>
+                  <input
+                    id="bk-event-type"
+                    type="text"
+                    value={eventType}
+                    onChange={(e) => setEventType(e.target.value)}
+                    placeholder="Wedding, birthday, corporate…"
+                    aria-invalid={Boolean(errors.eventType)}
+                    className={inputCls}
+                  />
+                  <FieldError message={errors.eventType} />
+                </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1.5">
                     <label htmlFor="bk-date" className={labelCls}>
@@ -459,7 +510,14 @@ function PackageDetailDialog({
                   </p>
                 </div>
 
-                <Button type="submit" className="h-11 w-full rounded-full">
+                <Button
+                  type="submit"
+                  disabled={submitting}
+                  className="h-11 w-full rounded-full"
+                >
+                  {submitting ? (
+                    <LoaderCircle aria-hidden="true" className="animate-spin" />
+                  ) : null}
                   Send booking request
                 </Button>
                 <p className="text-center text-xs text-muted-foreground">

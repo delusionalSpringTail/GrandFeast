@@ -1,8 +1,8 @@
 "use client";
 
-import { use } from "react";
+import { Suspense, use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   BadgeCheck,
@@ -11,11 +11,15 @@ import {
   CreditCard,
   Info,
   MapPin,
+  LoaderCircle,
   ReceiptText,
+  Star,
   Users,
 } from "lucide-react";
+import { toast } from "sonner";
 
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { EventStepper } from "@/components/dashboard/event-stepper";
@@ -25,15 +29,24 @@ import {
   formatDate,
   formatDateTime,
 } from "@/lib/dashboard/format";
+import {
+  fetchBooking,
+  fetchMyPayments,
+  fetchMyReviews,
+  submitReview,
+  useApiResource,
+  verifyPayment,
+  type CustomerBooking,
+} from "@/lib/dashboard/api-hooks";
 import { DetailRow, PageHeader, UserCell } from "../admin/shared";
-import { FixedPriceNote, packageById, userById } from "../manager/shared";
 import {
   CancelBookingButton,
+  DashboardError,
+  DashboardLoading,
+  FixedPriceNote,
   MenuItemsGrouped,
   PayInFullButton,
-  categoryName,
   isPayable,
-  useCustomerScope,
 } from "./shared";
 
 export function BookingDetail({
@@ -41,16 +54,79 @@ export function BookingDetail({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  return (
+    <Suspense fallback={<DashboardLoading label="Loading booking" />}>
+      <BookingDetailInner params={params} />
+    </Suspense>
+  );
+}
+
+function BookingDetailInner({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
   const { id } = use(params);
-  const { data, bookings, transactions } = useCustomerScope();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const bookingRes = useApiResource(`booking:${id}`, () => fetchBooking(id));
+  const paymentsRes = useApiResource("my-payments", fetchMyPayments);
+  const reviewsRes = useApiResource("my-reviews", fetchMyReviews);
+  // Guard against stale data from a previously viewed booking id.
+  const booking = bookingRes.data?.id === id ? bookingRes.data : null;
+  const handledReturn = useRef(false);
 
-  const booking = bookings.find((b) => b.id === id);
-  if (!booking) notFound();
+  // Stripe Checkout return: ?payment=success&session_id=… verifies
+  // server-side; ?payment=cancelled just informs. Params are then cleared.
+  useEffect(() => {
+    const payment = searchParams.get("payment");
+    if (!payment || handledReturn.current) return;
+    handledReturn.current = true;
+    const sessionId = searchParams.get("session_id");
+    void (async () => {
+      if (payment === "success" && sessionId) {
+        try {
+          const result = await verifyPayment(sessionId);
+          if (result.paid) {
+            toast.success("Payment successful — thank you!");
+          } else {
+            toast.info("Payment is still processing — check back shortly.");
+          }
+        } catch (err) {
+          toast.error(
+            err instanceof Error
+              ? err.message
+              : "Could not verify payment. Please refresh.",
+          );
+        }
+        await Promise.all([bookingRes.refetch(), paymentsRes.refetch()]);
+      } else if (payment === "cancelled") {
+        toast.info("Checkout cancelled — no charge was made.");
+      }
+      router.replace(`/dashboard/user/bookings/${id}`, { scroll: false });
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, id]);
 
-  const pkg = packageById(data, booking.packageId);
-  const manager = userById(data, booking.managerId);
-  const receipt = transactions.find(
+  if (bookingRes.loading && !booking) {
+    return <DashboardLoading label="Loading booking" />;
+  }
+  if (bookingRes.error && !booking) {
+    return (
+      <DashboardError
+        message={bookingRes.error}
+        onRetry={() => void bookingRes.refetch()}
+      />
+    );
+  }
+  if (!booking) return null;
+
+  const manager = booking.manager;
+  const receipt = (paymentsRes.data ?? []).find(
     (t) => t.bookingId === booking.id && t.status === "Successful",
+  );
+  const existingReview = (reviewsRes.data ?? []).find(
+    (r) => r.bookingId === booking.id,
   );
   const payable = isPayable(booking);
   const paid = booking.paymentStatus === "Paid";
@@ -66,7 +142,7 @@ export function BookingDetail({
       </Link>
 
       <PageHeader
-        title={pkg?.name ?? "Booking details"}
+        title={booking.packageName}
         description={`Booking ${booking.ref} · requested ${formatDate(booking.createdAt)}`}
         action={
           <div className="flex flex-wrap items-center gap-2">
@@ -125,11 +201,14 @@ export function BookingDetail({
                     {booking.guestCount}
                   </span>
                 </DetailRow>
+                {booking.eventType ? (
+                  <DetailRow label="Event type">{booking.eventType}</DetailRow>
+                ) : null}
                 {booking.notes ? (
                   <DetailRow label="Your notes">{booking.notes}</DetailRow>
                 ) : null}
               </dl>
-              <CancelBookingButton booking={booking} />
+              <CancelBookingButton booking={booking} onChanged={bookingRes.refetch} />
             </CardContent>
           </Card>
 
@@ -137,27 +216,15 @@ export function BookingDetail({
             <CardHeader>
               <CardTitle className="text-base">
                 Package &amp; menu
-                {pkg ? (
+                {booking.categoryName ? (
                   <span className="ml-2 text-sm font-normal text-muted-foreground">
-                    {categoryName(data, pkg.categoryId)}
+                    {booking.categoryName}
                   </span>
                 ) : null}
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              {pkg ? (
-                <>
-                  <p className="text-sm text-muted-foreground">
-                    {pkg.description}
-                  </p>
-                  <MenuItemsGrouped pkg={pkg} />
-                </>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  This package is no longer listed, but your booking total
-                  stays as agreed.
-                </p>
-              )}
+              <MenuItemsGrouped items={booking.menuItems} />
               <Separator />
               <div>
                 <h3 className="mb-2 text-sm font-semibold text-foreground">
@@ -205,7 +272,7 @@ export function BookingDetail({
               <dl className="divide-y divide-border/60">
                 <DetailRow label="Price per guest">
                   <span className="tabular-nums">
-                    {pkg ? formatCurrency(pkg.pricePerGuest) : "—"}
+                    {booking.pricePerGuest ? formatCurrency(booking.pricePerGuest) : "—"}
                   </span>
                 </DetailRow>
                 <DetailRow label="Guests">
@@ -283,7 +350,7 @@ export function BookingDetail({
                     className="h-11 w-full"
                   />
                   <p className="text-xs text-muted-foreground">
-                    Demo checkout — no real charge is made yet.
+                    Secure checkout by Stripe.
                   </p>
                 </>
               ) : (
@@ -307,8 +374,147 @@ export function BookingDetail({
               </Link>
             </CardContent>
           </Card>
+
+          {booking.status === "Completed" ? (
+            <ReviewCard
+              booking={booking}
+              existingReview={existingReview}
+              onSubmitted={reviewsRes.refetch}
+            />
+          ) : null}
         </div>
       </div>
     </div>
+  );
+}
+
+/** One review per completed booking; shows the existing review if present. */
+function ReviewCard({
+  booking,
+  existingReview,
+  onSubmitted,
+}: {
+  booking: CustomerBooking;
+  existingReview?: { rating: number; comment: string; createdAt?: string };
+  onSubmitted: () => Promise<void>;
+}) {
+  const [rating, setRating] = useState(0);
+  const [comment, setComment] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  async function submit() {
+    if (rating < 1) {
+      toast.error("Please choose a star rating");
+      return;
+    }
+    if (!comment.trim()) {
+      toast.error("Please write a short review");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await submitReview({ bookingId: booking.id, rating, comment: comment.trim() });
+      toast.success("Review submitted — thank you!");
+      await onSubmitted();
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not submit review. Please retry.",
+      );
+      // Already-reviewed (409) etc.: refresh so the existing review shows.
+      await onSubmitted();
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <Card className="rounded-3xl border-border/80 bg-card/90 shadow-xs">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-base">
+          <Star aria-hidden="true" className="size-4" />
+          {existingReview ? "Your review" : "Review your event"}
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {existingReview ? (
+          <>
+            <p
+              className="flex items-center gap-1"
+              aria-label={`Rated ${existingReview.rating} out of 5`}
+            >
+              {[1, 2, 3, 4, 5].map((star) => (
+                <Star
+                  key={star}
+                  aria-hidden="true"
+                  className={`size-5 ${
+                    star <= existingReview.rating
+                      ? "fill-accent text-accent-foreground"
+                      : "text-muted-foreground/40"
+                  }`}
+                />
+              ))}
+              <span className="ml-1 text-sm font-medium tabular-nums">
+                {existingReview.rating}/5
+              </span>
+            </p>
+            <p className="text-sm text-muted-foreground">{existingReview.comment}</p>
+            {existingReview.createdAt ? (
+              <p className="text-xs text-muted-foreground">
+                Reviewed {formatDate(existingReview.createdAt)}
+              </p>
+            ) : null}
+          </>
+        ) : (
+          <>
+            <p className="text-sm text-muted-foreground">
+              How was {booking.packageName}? Your review helps other customers
+              choose a caterer.
+            </p>
+            <div className="flex items-center gap-1" role="radiogroup" aria-label="Star rating">
+              {[1, 2, 3, 4, 5].map((star) => (
+                <button
+                  key={star}
+                  type="button"
+                  role="radio"
+                  aria-checked={rating === star}
+                  aria-label={`${star} star${star > 1 ? "s" : ""}`}
+                  onClick={() => setRating(star)}
+                  className="rounded-full p-1 transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                >
+                  <Star
+                    aria-hidden="true"
+                    className={`size-6 ${
+                      star <= rating
+                        ? "fill-accent text-accent-foreground"
+                        : "text-muted-foreground/40"
+                    }`}
+                  />
+                </button>
+              ))}
+            </div>
+            <Textarea
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+              placeholder="Food, service, presentation…"
+              rows={3}
+              maxLength={1000}
+              aria-label="Review comment"
+              className="rounded-xl"
+            />
+            <Button
+              type="button"
+              disabled={submitting}
+              className="h-11 w-full rounded-full"
+              onClick={() => void submit()}
+            >
+              {submitting ? (
+                <LoaderCircle aria-hidden="true" className="animate-spin" />
+              ) : null}
+              Submit review
+            </Button>
+          </>
+        )}
+      </CardContent>
+    </Card>
   );
 }
