@@ -2,7 +2,14 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { LayoutDashboard, LoaderCircle, LogOut, Menu } from "lucide-react";
+import {
+  LayoutDashboard,
+  LoaderCircle,
+  LogOut,
+  Menu,
+  Settings,
+  UserRound,
+} from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -11,7 +18,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { BrandLogo } from "./brand-logo";
 import { ROLE_TAG_LABELS } from "@/lib/dashboard/nav-config";
 import { normalizeRole } from "@/lib/dashboard/types";
-import { AUTH_LINKS, NAV_LINKS, isActiveRoute } from "./nav-config";
+import {
+  AUTH_LINKS,
+  NAV_LINKS,
+  accountMenuHref,
+  isActiveRoute,
+} from "./nav-config";
 import {
   ManagerRequestAction,
   RoleBadge,
@@ -69,7 +81,7 @@ export function MobileNav({
               aria-label="Open menu"
               className={cn(
                 "flex size-11 shrink-0 items-center justify-center rounded-full border border-border bg-card/80 text-foreground shadow-xs outline-none transition-colors",
-                "hover:bg-accent/60",
+                "hover:bg-accent hover:text-accent-foreground",
                 "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
               )}
             />
@@ -103,8 +115,8 @@ export function MobileNav({
                         "flex min-h-11 items-center justify-between gap-3 rounded-xl px-3.5 py-3 text-base font-medium whitespace-nowrap outline-none transition-colors",
                         "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
                         active
-                          ? "bg-primary text-primary-foreground shadow-sm"
-                          : "text-foreground hover:bg-accent/60",
+                          ? "bg-primary text-primary-foreground shadow-sm hover:bg-primary hover:text-primary-foreground"
+                          : "text-foreground hover:bg-accent hover:text-accent-foreground",
                       )}
                     >
                       {link.label}
@@ -173,6 +185,40 @@ export function MobileNav({
                     {ROLE_TAG_LABELS[normalizeRole(user.role)]}
                   </span>
                 </Link>
+                <div className="grid grid-cols-2 gap-2">
+                  <Link
+                    href={accountMenuHref(user.role, "profile")}
+                    onClick={close}
+                    aria-current={
+                      pathname === accountMenuHref(user.role, "profile")
+                        ? "page"
+                        : undefined
+                    }
+                    className={cn(
+                      buttonVariants({ variant: "outline" }),
+                      "h-11 rounded-full text-sm hover:bg-accent hover:text-accent-foreground",
+                    )}
+                  >
+                    <UserRound aria-hidden="true" />
+                    Profile
+                  </Link>
+                  <Link
+                    href={accountMenuHref(user.role, "settings")}
+                    onClick={close}
+                    aria-current={
+                      pathname === accountMenuHref(user.role, "settings")
+                        ? "page"
+                        : undefined
+                    }
+                    className={cn(
+                      buttonVariants({ variant: "outline" }),
+                      "h-11 rounded-full text-sm hover:bg-accent hover:text-accent-foreground",
+                    )}
+                  >
+                    <Settings aria-hidden="true" />
+                    Settings
+                  </Link>
+                </div>
                 <ManagerRequestAction user={user} variant="sheet" />
                 <Button
                   type="button"

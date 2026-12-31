@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 
-import { UserProfile } from "@/components/dashboard/user/profile";
+import { AccountProfile } from "@/components/dashboard/account/profile";
 
-export const metadata: Metadata = { title: "Profile Management · GrandFeast" };
+export const metadata: Metadata = { title: "Profile · GrandFeast" };
 
 export default function Page() {
-  return <UserProfile />;
+  return <AccountProfile role="user" />;
 }

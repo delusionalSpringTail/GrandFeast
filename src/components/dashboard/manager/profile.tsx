@@ -4,6 +4,9 @@ import { useState } from "react";
 import { Building2, LoaderCircle, UserRound } from "lucide-react";
 import { toast } from "sonner";
 
+import { useSession } from "@/lib/auth-client";
+import { PhotoUploadButton } from "../account/profile";
+
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -28,6 +31,7 @@ import {
  */
 export function ManagerProfile() {
   const { user: sessionUser } = useManagerIdentity();
+  const { refetch: refetchSession } = useSession();
   const profileRes = useApiResource("manager-profile", fetchManagerProfile);
   const me = profileRes.data;
   const [business, setBusiness] = useState({
@@ -117,7 +121,7 @@ export function ManagerProfile() {
         image: personal.image.trim() || null,
       });
       toast.success("Personal profile saved");
-      await profileRes.refetch();
+      await Promise.all([profileRes.refetch(), refetchSession()]);
     } catch (err) {
       toast.error(
         err instanceof Error
@@ -298,6 +302,14 @@ export function ManagerProfile() {
                   </span>
                 </div>
                 {me.isBlocked ? <StatusBadge status="Blocked" /> : null}
+                <span className="ml-auto">
+                  <PhotoUploadButton
+                    disabled={saving !== null}
+                    onUploaded={(url) =>
+                      setPersonal((prev) => ({ ...prev, image: url }))
+                    }
+                  />
+                </span>
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

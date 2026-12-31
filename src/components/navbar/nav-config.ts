@@ -31,20 +31,30 @@ export const AUTH_LINKS = {
 } as const;
 
 /**
- * Account dropdown slots. Items without an `href` render disabled with a
- * "Soon" badge instead of dead links — add the real route here to enable
- * one (e.g. `href: "/dashboard/profile"`).
+ * Account dropdown slots. Routes are role-scoped dashboard pages
+ * (/dashboard/<role>/profile and /dashboard/<role>/settings), so the
+ * href is built from the signed-in user's normalized role.
  */
 export type AccountMenuItem = {
   label: string;
-  href?: string;
   icon: "profile" | "settings";
+  /** Dashboard sub-route appended to /dashboard/<role>. */
+  segment: "profile" | "settings";
 };
 
 export const ACCOUNT_MENU_ITEMS: readonly AccountMenuItem[] = [
-  { label: "Profile", icon: "profile" },
-  { label: "Account settings", icon: "settings" },
+  { label: "Profile", icon: "profile", segment: "profile" },
+  { label: "Account settings", icon: "settings", segment: "settings" },
 ] as const;
+
+export function accountMenuHref(
+  role: string | null | undefined,
+  segment: AccountMenuItem["segment"],
+): string {
+  const normalized =
+    role === "admin" || role === "manager" ? role : "user";
+  return `/dashboard/${normalized}/${segment}`;
+}
 
 /** Exact match for "/", prefix match for nested routes. */
 export function isActiveRoute(pathname: string | null, href: string): boolean {

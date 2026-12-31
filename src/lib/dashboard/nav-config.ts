@@ -7,6 +7,7 @@ import {
   Package,
   Receipt,
   Search,
+  Settings,
   UserRound,
   Users,
   UtensilsCrossed,
@@ -68,6 +69,13 @@ export const DASHBOARD_NAV: Record<UserRole, DashboardNavGroup[]> = {
         { label: "Transactions", href: "/dashboard/admin/transactions", icon: Receipt },
       ],
     },
+    {
+      label: "Account",
+      items: [
+        { label: "Profile", href: "/dashboard/admin/profile", icon: UserRound },
+        { label: "Account settings", href: "/dashboard/admin/settings", icon: Settings },
+      ],
+    },
   ],
   manager: [
     {
@@ -88,6 +96,7 @@ export const DASHBOARD_NAV: Record<UserRole, DashboardNavGroup[]> = {
       label: "Account",
       items: [
         { label: "Profile", href: "/dashboard/manager/profile", icon: UserRound },
+        { label: "Account settings", href: "/dashboard/manager/settings", icon: Settings },
       ],
     },
   ],
@@ -103,6 +112,7 @@ export const DASHBOARD_NAV: Record<UserRole, DashboardNavGroup[]> = {
       label: "Account",
       items: [
         { label: "Profile", href: "/dashboard/user/profile", icon: UserRound },
+        { label: "Account settings", href: "/dashboard/user/settings", icon: Settings },
       ],
     },
   ],

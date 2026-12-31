@@ -32,7 +32,11 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ROLE_TAG_LABELS } from "@/lib/dashboard/nav-config";
 import { normalizeRole } from "@/lib/dashboard/types";
-import { ACCOUNT_MENU_ITEMS, type AccountMenuItem } from "./nav-config";
+import {
+  ACCOUNT_MENU_ITEMS,
+  accountMenuHref,
+  type AccountMenuItem,
+} from "./nav-config";
 
 export type NavbarUser = {
   name?: string | null;
@@ -217,7 +221,7 @@ export function ManagerRequestAction({
         closeOnClick={false}
         disabled={status === "sending"}
         onClick={() => void handleRequest()}
-        className="rounded-xl px-2.5 py-2"
+        className="rounded-xl px-2.5 py-2 hover:bg-accent hover:text-accent-foreground"
       >
         {icon}
         <span className="flex min-w-0 flex-1 flex-col">
@@ -262,6 +266,7 @@ const ACCOUNT_ICONS: Record<AccountMenuItem["icon"], typeof UserRound> = {
 };
 
 export function UserMenu({ user }: { user: NavbarUser }) {
+  const pathname = usePathname();
   const { isSigningOut, signOutAndRedirect } = useSignOut();
   const displayName = getDisplayName(user);
   const firstName = displayName.split(/\s+/)[0];
@@ -274,8 +279,8 @@ export function UserMenu({ user }: { user: NavbarUser }) {
             type="button"
             aria-label={`Account menu for ${displayName}`}
             className={cn(
-              "flex h-11 shrink-0 items-center gap-2.5 rounded-full border border-border bg-card/80 py-1 pr-3 pl-1 text-sm font-medium whitespace-nowrap shadow-xs outline-none transition-colors",
-              "hover:bg-accent/60 data-popup-open:bg-accent/70",
+              "group flex h-11 shrink-0 items-center gap-2.5 rounded-full border border-border bg-card/80 py-1 pr-3 pl-1 text-sm font-medium whitespace-nowrap text-foreground shadow-xs outline-none transition-colors",
+              "hover:bg-accent hover:text-accent-foreground data-popup-open:bg-accent data-popup-open:text-accent-foreground",
               "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
               "[&[data-popup-open]_.nav-chevron]:rotate-180",
             )}
@@ -301,7 +306,7 @@ export function UserMenu({ user }: { user: NavbarUser }) {
         ) : (
           <ChevronDown
             aria-hidden="true"
-            className="nav-chevron size-4 shrink-0 text-muted-foreground transition-transform duration-200 motion-reduce:transition-none"
+            className="nav-chevron size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:text-accent-foreground motion-reduce:transition-none"
           />
         )}
       </DropdownMenuTrigger>
@@ -339,7 +344,7 @@ export function UserMenu({ user }: { user: NavbarUser }) {
 
         <DropdownMenuItem
           render={<Link href={`/dashboard/${normalizeRole(user.role)}`} />}
-          className="rounded-xl bg-accent/60 px-2.5 py-2 font-semibold"
+          className="rounded-xl bg-accent/60 px-2.5 py-2 font-semibold hover:bg-accent hover:text-accent-foreground"
         >
           <LayoutDashboard aria-hidden="true" />
           <span className="flex-1">Dashboard</span>
@@ -353,32 +358,16 @@ export function UserMenu({ user }: { user: NavbarUser }) {
         </DropdownMenuItem>
         {ACCOUNT_MENU_ITEMS.map((item) => {
           const Icon = ACCOUNT_ICONS[item.icon];
-          const content = (
-            <>
+          const href = accountMenuHref(user.role, item.segment);
+          return (
+            <DropdownMenuItem
+              key={item.label}
+              render={<Link href={href} />}
+              aria-current={pathname === href ? "page" : undefined}
+              className="rounded-xl px-2.5 py-2 hover:bg-accent hover:text-accent-foreground"
+            >
               <Icon aria-hidden="true" />
               <span className="flex-1">{item.label}</span>
-              {!item.href ? (
-                <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                  Soon
-                </span>
-              ) : null}
-            </>
-          );
-          return item.href ? (
-            <DropdownMenuItem
-              key={item.label}
-              render={<Link href={item.href} />}
-              className="rounded-xl px-2.5 py-2"
-            >
-              {content}
-            </DropdownMenuItem>
-          ) : (
-            <DropdownMenuItem
-              key={item.label}
-              disabled
-              className="rounded-xl px-2.5 py-2"
-            >
-              {content}
             </DropdownMenuItem>
           );
         })}
@@ -391,7 +380,7 @@ export function UserMenu({ user }: { user: NavbarUser }) {
           variant="destructive"
           disabled={isSigningOut}
           onClick={() => void signOutAndRedirect()}
-          className="rounded-xl px-2.5 py-2"
+          className="rounded-xl px-2.5 py-2 hover:bg-destructive/10 hover:text-destructive"
         >
           {isSigningOut ? (
             <LoaderCircle
