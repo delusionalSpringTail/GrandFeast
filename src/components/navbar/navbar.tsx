@@ -153,8 +153,8 @@ export function Navbar() {
                         "block rounded-full px-3.5 py-2 text-sm font-medium whitespace-nowrap outline-none transition-colors duration-200 motion-reduce:transition-none xl:px-5",
                         "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
                         active
-                          ? "text-primary-foreground"
-                          : "text-muted-foreground hover:bg-card hover:text-foreground",
+                          ? "text-primary-foreground hover:text-primary-foreground"
+                          : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
                       )}
                     >
                       {link.label}

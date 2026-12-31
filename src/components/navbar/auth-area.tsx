@@ -48,9 +48,9 @@ export function AuthArea({
         aria-current={pathname === login.href ? "page" : undefined}
         className={cn(
           buttonVariants({ variant: "ghost" }),
-          "h-11 rounded-full px-4 text-sm",
+          "h-11 rounded-full px-4 text-sm hover:bg-accent hover:text-accent-foreground",
           pathname === login.href &&
-            "bg-accent text-accent-foreground hover:bg-accent",
+            "bg-accent text-accent-foreground hover:bg-accent hover:text-accent-foreground",
         )}
       >
         {login.label}
@@ -60,7 +60,7 @@ export function AuthArea({
         aria-current={pathname === register.href ? "page" : undefined}
         className={cn(
           buttonVariants({ variant: "default" }),
-          "h-11 rounded-full px-5 text-sm shadow-sm",
+          "h-11 rounded-full px-5 text-sm shadow-sm hover:bg-primary/85 hover:text-primary-foreground",
           pathname === register.href &&
             "ring-2 ring-ring ring-offset-2 ring-offset-background",
         )}
