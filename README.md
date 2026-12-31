@@ -1,36 +1,84 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# GrandFeast — Catering Service Management Platform
 
-## Getting Started
+GrandFeast connects customers with catering managers for weddings, corporate
+events, birthdays, and gatherings. Customers browse fixed-price catering
+packages, request a booking, track their event, and pay in full online only
+after the event is completed. Managers publish packages with embedded menus
+and run their events; admins moderate the whole platform.
 
-First, run the development server:
+**Live URL:** _add the deployed Vercel URL here_
+
+## Key features
+
+- **Public site** — dynamic home (featured packages, categories,
+  testimonials), `/packages` catalog with backend search / category + price
+  filters / sort / pagination, package details with full menu and reviews,
+  About and Contact pages, footer with newsletter UI.
+- **Auth & roles** — Better Auth (email/password + Google) with JWT plugin;
+  roles `user` / `manager` / `admin`, manager-access requests, blocked-account
+  enforcement. Everyone signs up as `user`; admins are promoted in the
+  database (no demo credentials are stored in this repo).
+- **Customer dashboard** — overview analytics, explore packages, my bookings
+  with live event progress, cancel pending requests, Stripe **Pay in Full**
+  after completion, payment history, review submission, profile.
+- **Manager dashboard** — revenue / successful-transactions /
+  awaiting-payment analytics, own packages CRUD with embedded menu-item
+  builder, accept/reject booking requests (fixed prices, no negotiation),
+  forward-only event status (`Confirmed → Preparation → In Progress →
+  Completed`), payments, business + personal profile.
+- **Admin dashboard** — aggregation charts (monthly revenue, status
+  distribution, bookings per manager, popular packages, awaiting payment),
+  managers + access requests, customers (role change, block), packages
+  visibility, categories CRUD, all bookings incl. reported/flagged,
+  transactions monitor.
+- **GrandFeast Assistant** — floating AI chat grounded in live database
+  packages (never invents prices), with clickable recommendations. Requires
+  the server-side Gemini key; shows a friendly notice until configured.
+- **Payments** — Stripe Checkout, single full payment after event completion,
+  amount always taken from the database booking total, verified server-side
+  (webhook + session verification). No advance or partial payments.
+
+## Tech stack
+
+- Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4
+- shadcn/ui (Base UI), lucide-react, sonner toasts, framer-motion
+- Better Auth + MongoDB (auth data), imgbb for profile photo uploads
+- Companion API: `grandfeast-server` (Express + MongoDB + Stripe), called
+  with a Better Auth JWT (`Authorization: Bearer …`)
+
+## Getting started
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Create `.env` with these variable **names** (values are never committed):
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Variable | Purpose |
+| --- | --- |
+| `BETTER_AUTH_SECRET` | Better Auth signing secret |
+| `BETTER_AUTH_URL` | Public URL of this client |
+| `MONGODB_URI` | MongoDB connection string (db `grandFeast`) |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google sign-in |
+| `NEXT_PUBLIC_API_BASE_URL` | Deployed `grandfeast-server` base URL |
+| `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | Stripe publishable key |
+| `STRIPE_SECRET_KEY` | Stripe secret key |
+| `NEXT_PUBLIC_IMGBB_API_URL` / `NEXT_PUBLIC_IMGBB_API_KEY` | Profile photo uploads |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Scripts
 
-## Learn More
+- `npm run dev` — development server
+- `npm run build` — production build
+- `npm run start` — serve the production build
+- `npm run lint` — ESLint
 
-To learn more about Next.js, take a look at the following resources:
+## Business rules
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Package prices are **fixed** — totals are `pricePerGuest × guestCount`,
+  computed and verified on the server; there is no negotiation or quotation
+  flow.
+- Payment unlocks only when a booking is `Completed` and unpaid, and is a
+  single full transaction.
+- Event status moves strictly forward; managers can never mark a booking
+  paid.
