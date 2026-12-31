@@ -687,3 +687,400 @@ export async function updateManagerProfile(
   });
   return mapMe(res.data);
 }
+
+/* ------------------------------------------------------------------ */
+/* Admin batch                                                         */
+/* ------------------------------------------------------------------ */
+
+export interface AdminAnalytics {
+  totalCustomers: number;
+  totalManagers: number;
+  totalAdmins: number;
+  pendingManagerRequests: number;
+  totalPackages: number;
+  visiblePackages: number;
+  hiddenPackages: number;
+  totalBookings: number;
+  completedEvents: number;
+  pendingRequests: number;
+  confirmedBookings: number;
+  flaggedBookings: number;
+  revenueReceived: number;
+  successfulTransactions: number;
+  awaitingPayment: { count: number; amount: number };
+  bookingStatusDistribution: { status: string; count: number }[];
+  bookingsPerManager: {
+    managerId: string;
+    bookings: number;
+    completedEvents: number;
+    managerName?: string;
+    managerEmail?: string;
+  }[];
+  popularPackages: {
+    packageId: string;
+    packageName?: string;
+    bookings: number;
+    revenueBooked: number;
+  }[];
+  monthlyTrend: { month: string; revenue: number; bookings: number }[];
+}
+
+/** publicUser plus admin list counts (package/booking tallies). */
+export interface AdminUser extends DashboardUser {
+  /** Managers: false = deactivated (enforced server-side in requireAuth). */
+  isActive: boolean;
+  packageCount?: number;
+  bookingCount?: number;
+}
+
+interface ApiAdminUser extends ApiMe {
+  packageCount?: number;
+  bookingCount?: number;
+}
+
+export function mapAdminUser(user: ApiAdminUser): AdminUser {
+  return {
+    ...mapMe(user),
+    isActive: user.isActive !== false,
+    packageCount: user.packageCount,
+    bookingCount: user.bookingCount,
+  };
+}
+
+/** Admin booking: snapshot display data; customer is not embedded. */
+export type AdminBooking = ManagerBooking;
+
+/** Admin transaction: dashboard transaction plus booking ref/currency. */
+export type AdminTransaction = ManagerTransaction;
+
+export interface AdminCategory extends Category {
+  packageCount: number;
+}
+
+export async function fetchAdminAnalytics(): Promise<AdminAnalytics> {
+  const res = await apiFetch<AdminAnalytics>("/api/analytics/admin");
+  return res.data;
+}
+
+/* ---- Managers ---- */
+
+export async function fetchAdminManagers(
+  search?: string,
+): Promise<AdminUser[]> {
+  const res = await apiFetch<ApiAdminUser[]>("/api/admin/managers", {
+    query: { search: search?.trim() || undefined },
+  });
+  return res.data.map(mapAdminUser);
+}
+
+export async function fetchManagerRequests(): Promise<AdminUser[]> {
+  const res = await apiFetch<ApiAdminUser[]>("/api/admin/manager-requests");
+  return res.data.map(mapAdminUser);
+}
+
+/** Promote an existing account to manager by email (also approves a request). */
+export async function authorizeManager(email: string): Promise<AdminUser> {
+  const res = await apiFetch<ApiAdminUser>("/api/admin/managers/authorize", {
+    method: "POST",
+    body: { email: email.trim() },
+  });
+  return mapAdminUser(res.data);
+}
+
+export async function declineManagerRequest(id: string): Promise<AdminUser> {
+  const res = await apiFetch<ApiAdminUser>(
+    `/api/admin/manager-requests/${id}/decline`,
+    { method: "PATCH" },
+  );
+  return mapAdminUser(res.data);
+}
+
+export async function setManagerActive(
+  id: string,
+  isActive: boolean,
+): Promise<AdminUser> {
+  const res = await apiFetch<ApiAdminUser>(`/api/admin/managers/${id}/active`, {
+    method: "PATCH",
+    body: { isActive },
+  });
+  return mapAdminUser(res.data);
+}
+
+export interface ManagerDetail {
+  manager: AdminUser;
+  packages: CatalogPackage[];
+  bookings: AdminBooking[];
+}
+
+export async function fetchManagerDetail(id: string): Promise<ManagerDetail> {
+  const res = await apiFetch<{
+    manager: ApiAdminUser;
+    packages: ApiPackage[];
+    bookings: ApiBookingDetail[];
+  }>(`/api/admin/managers/${id}`);
+  return {
+    manager: mapAdminUser(res.data.manager),
+    packages: res.data.packages.map(mapPackage),
+    bookings: res.data.bookings.map(mapManagerBooking),
+  };
+}
+
+/* ---- Customers / users ---- */
+
+export interface AdminCustomersPage {
+  users: AdminUser[];
+  total: number;
+}
+
+export async function fetchAdminCustomers(query: {
+  search?: string;
+  role?: string;
+}): Promise<AdminCustomersPage> {
+  const res = await apiFetch<ApiAdminUser[]>("/api/admin/customers", {
+    query: {
+      search: query.search?.trim() || undefined,
+      role: query.role || undefined,
+      limit: 100,
+    },
+  });
+  return {
+    users: res.data.map(mapAdminUser),
+    total: res.meta?.total ?? res.data.length,
+  };
+}
+
+export interface CustomerDetail {
+  customer: AdminUser;
+  bookings: AdminBooking[];
+}
+
+export async function fetchCustomerDetail(id: string): Promise<CustomerDetail> {
+  const res = await apiFetch<{
+    customer: ApiAdminUser;
+    bookings: ApiBookingDetail[];
+  }>(`/api/admin/customers/${id}`);
+  return {
+    customer: mapAdminUser(res.data.customer),
+    bookings: res.data.bookings.map(mapManagerBooking),
+  };
+}
+
+export async function setUserRole(
+  id: string,
+  role: DashboardUser["role"],
+): Promise<AdminUser> {
+  const res = await apiFetch<ApiAdminUser>(`/api/admin/customers/${id}/role`, {
+    method: "PATCH",
+    body: { role },
+  });
+  return mapAdminUser(res.data);
+}
+
+export async function setUserBlocked(
+  id: string,
+  isBlocked: boolean,
+): Promise<AdminUser> {
+  const res = await apiFetch<ApiAdminUser>(`/api/admin/customers/${id}/block`, {
+    method: "PATCH",
+    body: { isBlocked },
+  });
+  return mapAdminUser(res.data);
+}
+
+/* ---- Packages (all, incl. hidden; no manager/category embed) ---- */
+
+export interface AdminPackagesPage {
+  packages: CatalogPackage[];
+  total: number;
+}
+
+export async function fetchAdminPackages(query: {
+  search?: string;
+  category?: string;
+  manager?: string;
+  visibility?: string;
+}): Promise<AdminPackagesPage> {
+  const res = await apiFetch<ApiPackage[]>("/api/admin/packages", {
+    query: {
+      search: query.search?.trim() || undefined,
+      category: query.category || undefined,
+      manager: query.manager || undefined,
+      visibility: query.visibility || undefined,
+      limit: 100,
+    },
+  });
+  return {
+    packages: res.data.map(mapPackage),
+    total: res.meta?.total ?? res.data.length,
+  };
+}
+
+/** Admin listing edit. Manager reassignment is not supported by the API. */
+export type AdminPackagePatch = Partial<
+  Pick<
+    PackageInput,
+    | "name"
+    | "description"
+    | "categoryId"
+    | "pricePerGuest"
+    | "minGuests"
+    | "maxGuests"
+    | "visible"
+    | "imageUrl"
+    | "dietaryTags"
+  >
+>;
+
+export async function adminEditPackage(
+  id: string,
+  patch: AdminPackagePatch,
+): Promise<CatalogPackage> {
+  const res = await apiFetch<ApiPackage>(`/api/admin/packages/${id}`, {
+    method: "PATCH",
+    body: patch,
+  });
+  return mapPackage(res.data);
+}
+
+export async function setPackageVisibility(
+  id: string,
+  visible: boolean,
+): Promise<CatalogPackage> {
+  const res = await apiFetch<ApiPackage>(
+    `/api/admin/packages/${id}/visibility`,
+    { method: "PATCH", body: { visible } },
+  );
+  return mapPackage(res.data);
+}
+
+export async function adminRemovePackage(
+  id: string,
+): Promise<DeletePackageResult> {
+  const res = await apiFetch<DeletePackageResult>(`/api/admin/packages/${id}`, {
+    method: "DELETE",
+  });
+  return res.data;
+}
+
+/* ---- Categories ---- */
+
+export async function fetchAdminCategories(): Promise<AdminCategory[]> {
+  const res = await apiFetch<ApiCategory[]>("/api/categories", {
+    auth: false,
+  });
+  return res.data.map((category) => ({
+    ...mapCategory(category),
+    packageCount: category.packageCount ?? 0,
+  }));
+}
+
+export interface CategoryInput {
+  name: string;
+  description: string;
+  icon: string;
+  imageUrl?: string | null;
+}
+
+export async function createCategory(
+  input: CategoryInput,
+): Promise<AdminCategory> {
+  const res = await apiFetch<ApiCategory>("/api/categories", {
+    method: "POST",
+    body: input,
+  });
+  return { ...mapCategory(res.data), packageCount: 0 };
+}
+
+export async function updateCategory(
+  id: string,
+  patch: Partial<CategoryInput>,
+): Promise<AdminCategory> {
+  const res = await apiFetch<ApiCategory>(`/api/categories/${id}`, {
+    method: "PATCH",
+    body: patch,
+  });
+  return {
+    ...mapCategory(res.data),
+    packageCount: res.data.packageCount ?? 0,
+  };
+}
+
+/** Server rejects with 409 while packages still use the category. */
+export async function deleteCategory(id: string): Promise<{ id: string }> {
+  const res = await apiFetch<{ id: string }>(`/api/categories/${id}`, {
+    method: "DELETE",
+  });
+  return res.data;
+}
+
+/* ---- Bookings moderation ---- */
+
+export interface AdminBookingsPage {
+  bookings: AdminBooking[];
+  total: number;
+}
+
+export async function fetchAdminBookings(query: {
+  search?: string;
+  manager?: string;
+  status?: string;
+  paymentStatus?: string;
+  flagged?: boolean;
+  from?: string;
+  to?: string;
+  limit?: number;
+}): Promise<AdminBookingsPage> {
+  const res = await apiFetch<ApiBookingDetail[]>("/api/admin/bookings", {
+    query: {
+      search: query.search?.trim() || undefined,
+      manager: query.manager || undefined,
+      status: query.status || undefined,
+      paymentStatus: query.paymentStatus || undefined,
+      flagged: query.flagged ? "true" : undefined,
+      from: query.from || undefined,
+      to: query.to || undefined,
+      limit: query.limit ?? 100,
+    },
+  });
+  return {
+    bookings: res.data.map(mapManagerBooking),
+    total: res.meta?.total ?? res.data.length,
+  };
+}
+
+export async function fetchAdminBooking(id: string): Promise<AdminBooking> {
+  const res = await apiFetch<ApiBookingDetail>(`/api/admin/bookings/${id}`);
+  return mapManagerBooking(res.data);
+}
+
+/** Clears the flag + report note (also serves as "unflag"). */
+export async function resolveBookingReport(
+  id: string,
+): Promise<AdminBooking> {
+  const res = await apiFetch<ApiBookingDetail>(
+    `/api/admin/bookings/${id}/resolve-report`,
+    { method: "PATCH" },
+  );
+  return mapManagerBooking(res.data);
+}
+
+/** Suspend a fraudulent booking; server rejects Completed/paid ones. */
+export async function adminCancelBooking(id: string): Promise<AdminBooking> {
+  const res = await apiFetch<ApiBookingDetail>(
+    `/api/admin/bookings/${id}/cancel`,
+    { method: "PATCH" },
+  );
+  return mapManagerBooking(res.data);
+}
+
+/* ---- Transactions ---- */
+
+/** Server status filter: Pending | Paid | Failed (no Refunded yet). */
+export async function fetchAdminTransactions(
+  status?: string,
+): Promise<AdminTransaction[]> {
+  const res = await apiFetch<ApiPayment[]>("/api/payments/admin", {
+    query: { status: status || undefined },
+  });
+  return res.data.map(mapManagerPayment);
+}

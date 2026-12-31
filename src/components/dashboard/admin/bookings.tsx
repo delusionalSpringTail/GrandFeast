@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { CalendarCheck, Eye, Flag } from "lucide-react";
+import { CalendarCheck, Eye, Flag, LoaderCircle } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -26,10 +26,21 @@ import { ConfirmDialog } from "@/components/dashboard/confirm-dialog";
 import { EmptyState } from "@/components/dashboard/empty-state";
 import { EventStepper } from "@/components/dashboard/event-stepper";
 import { StatusBadge } from "@/components/dashboard/status-badge";
-import { useDashboardStore } from "@/lib/dashboard/data-store-provider";
-import { formatCurrency, formatDate } from "@/lib/dashboard/format";
-import type { Booking, BookingStatus } from "@/lib/dashboard/types";
 import {
+  adminCancelBooking,
+  fetchAdminAnalytics,
+  fetchAdminBookings,
+  fetchAdminCustomers,
+  fetchAdminManagers,
+  resolveBookingReport,
+  useApiResource,
+  type AdminBooking,
+} from "@/lib/dashboard/api-hooks";
+import { formatCurrency, formatDate } from "@/lib/dashboard/format";
+import type { BookingStatus } from "@/lib/dashboard/types";
+import {
+  DashboardError,
+  DashboardLoading,
   DetailRow,
   FilterSelect,
   PageHeader,
@@ -38,6 +49,8 @@ import {
   inputCls,
   labelCls,
   tableWrapCls,
+  toastMutationError,
+  useDebouncedValue,
 } from "./shared";
 
 const STATUSES: BookingStatus[] = [
@@ -51,7 +64,6 @@ const STATUSES: BookingStatus[] = [
 ];
 
 export function AdminBookings() {
-  const { data, actions } = useDashboardStore();
   const searchParams = useSearchParams();
   const [tab, setTab] = useState(
     searchParams.get("filter") === "flagged" ? "flagged" : "all",
@@ -61,36 +73,74 @@ export function AdminBookings() {
   const [status, setStatus] = useState("all");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [detail, setDetail] = useState<Booking | null>(null);
-  const [cancelTarget, setCancelTarget] = useState<Booking | null>(null);
-
-  const managers = data.users.filter((u) => u.role === "manager");
-  const userById = useMemo(() => new Map(data.users.map((u) => [u.id, u])), [data.users]);
-  const packageById = useMemo(
-    () => new Map(data.packages.map((p) => [p.id, p])),
-    [data.packages],
+  const debouncedQuery = useDebouncedValue(query);
+  const bookingsRes = useApiResource(
+    `admin-bookings-${tab}-${managerId}-${status}-${from}-${to}-${debouncedQuery.trim()}`,
+    () =>
+      fetchAdminBookings({
+        search: debouncedQuery,
+        manager: managerId === "all" ? undefined : managerId,
+        status: status === "all" ? undefined : status,
+        flagged: tab === "flagged",
+        from: from || undefined,
+        // Server compares eventDate <= to; include the whole end day.
+        to: to ? `${to}T23:59:59` : undefined,
+      }),
   );
-  const flaggedCount = data.bookings.filter((b) => b.flagged).length;
+  const statsRes = useApiResource("admin-analytics", fetchAdminAnalytics);
+  const managersRes = useApiResource("admin-managers", () => fetchAdminManagers());
+  // Booking payloads don't embed the customer; resolve names from the directory.
+  const customersRes = useApiResource("admin-overview-customers", () =>
+    fetchAdminCustomers({}),
+  );
+  const [detail, setDetail] = useState<AdminBooking | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<AdminBooking | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
 
-  const filtered = data.bookings.filter((booking) => {
-    const customer = userById.get(booking.customerId);
-    const q = query.trim().toLowerCase();
-    return (
-      (tab === "all" || booking.flagged) &&
-      (!q ||
-        customer?.name.toLowerCase().includes(q) ||
-        customer?.email.toLowerCase().includes(q) ||
-        booking.ref.toLowerCase().includes(q)) &&
-      (managerId === "all" || booking.managerId === managerId) &&
-      (status === "all" || booking.status === status) &&
-      (!from || booking.eventDate >= from) &&
-      (!to || booking.eventDate <= to)
-    );
-  });
+  const bookings = useMemo(
+    () => bookingsRes.data?.bookings ?? [],
+    [bookingsRes.data],
+  );
+  const managers = useMemo(() => managersRes.data ?? [], [managersRes.data]);
+  const userById = useMemo(
+    () =>
+      new Map(
+        [...(customersRes.data?.users ?? []), ...managers].map((u) => [u.id, u]),
+      ),
+    [customersRes.data, managers],
+  );
 
   const liveDetail = detail
-    ? (data.bookings.find((b) => b.id === detail.id) ?? null)
+    ? (bookings.find((b) => b.id === detail.id) ?? detail)
     : null;
+
+  async function run(key: string, fn: () => Promise<void>, fallback: string) {
+    if (busy) return;
+    setBusy(key);
+    try {
+      await fn();
+    } catch (err) {
+      toastMutationError(err, fallback);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const refresh = async () => {
+    await Promise.all([bookingsRes.refetch(), statsRes.refetch()]);
+  };
+
+  if (bookingsRes.loading && !bookingsRes.data) {
+    return <DashboardLoading label="Loading all bookings" />;
+  }
+  if (bookingsRes.error && !bookingsRes.data) {
+    return (
+      <DashboardError
+        message={bookingsRes.error}
+        onRetry={() => void bookingsRes.refetch()}
+      />
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -102,11 +152,11 @@ export function AdminBookings() {
       <Tabs value={tab} onValueChange={(v) => setTab(String(v))}>
         <TabsList className="rounded-full">
           <TabsTrigger value="all" className="rounded-full">
-            All bookings ({data.bookings.length})
+            All bookings ({statsRes.data?.totalBookings ?? bookingsRes.data?.total ?? 0})
           </TabsTrigger>
           <TabsTrigger value="flagged" className="rounded-full">
             <Flag aria-hidden="true" className="size-3.5" />
-            Reported / Fraudulent ({flaggedCount})
+            Reported / Fraudulent ({statsRes.data?.flaggedBookings ?? 0})
           </TabsTrigger>
         </TabsList>
       </Tabs>
@@ -143,7 +193,7 @@ export function AdminBookings() {
         </div>
       </div>
 
-      {filtered.length === 0 ? (
+      {bookings.length === 0 ? (
         <EmptyState
           icon={CalendarCheck}
           title={tab === "flagged" ? "No flagged bookings" : "No bookings match"}
@@ -167,17 +217,19 @@ export function AdminBookings() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filtered.map((booking) => (
+              {bookings.map((booking) => (
                 <TableRow key={booking.id}>
                   <TableCell className="font-medium tabular-nums">{booking.ref}</TableCell>
                   <TableCell><UserCell user={userById.get(booking.customerId)} /></TableCell>
                   <TableCell className="text-sm">
-                    {userById.get(booking.managerId)?.businessName ??
+                    {booking.manager?.businessName ??
+                      booking.manager?.name ??
+                      userById.get(booking.managerId)?.businessName ??
                       userById.get(booking.managerId)?.name ??
                       "—"}
                   </TableCell>
                   <TableCell className="max-w-44 truncate text-sm">
-                    {packageById.get(booking.packageId)?.name ?? "—"}
+                    {booking.packageName}
                   </TableCell>
                   <TableCell>{formatDate(booking.eventDate)}</TableCell>
                   <TableCell className="text-right tabular-nums">{booking.guestCount}</TableCell>
@@ -202,6 +254,11 @@ export function AdminBookings() {
           </Table>
         </div>
       )}
+      {(bookingsRes.data?.total ?? 0) > bookings.length ? (
+        <p className="text-sm text-muted-foreground">
+          Showing {bookings.length} of {bookingsRes.data?.total} bookings — filter to narrow the list.
+        </p>
+      ) : null}
 
       <Dialog open={liveDetail !== null} onOpenChange={(open) => !open && setDetail(null)}>
         <DialogContent className="max-h-[88vh] overflow-y-auto rounded-3xl sm:max-w-lg">
@@ -210,8 +267,9 @@ export function AdminBookings() {
               <DialogHeader>
                 <DialogTitle>Booking {liveDetail.ref}</DialogTitle>
                 <DialogDescription>
-                  {packageById.get(liveDetail.packageId)?.name ?? "Catering package"} ·{" "}
-                  {formatDate(liveDetail.eventDate)} at {liveDetail.eventTime}
+                  {liveDetail.packageName} ·{" "}
+                  {formatDate(liveDetail.eventDate)}
+                  {liveDetail.eventTime ? ` at ${liveDetail.eventTime}` : ""}
                 </DialogDescription>
               </DialogHeader>
               <div className="flex flex-wrap gap-1.5">
@@ -223,7 +281,9 @@ export function AdminBookings() {
               <dl className="divide-y divide-border/70">
                 <DetailRow label="Customer">{userById.get(liveDetail.customerId)?.name ?? "—"}</DetailRow>
                 <DetailRow label="Manager">
-                  {userById.get(liveDetail.managerId)?.businessName ??
+                  {liveDetail.manager?.businessName ??
+                    liveDetail.manager?.name ??
+                    userById.get(liveDetail.managerId)?.businessName ??
                     userById.get(liveDetail.managerId)?.name ??
                     "—"}
                 </DetailRow>
@@ -243,51 +303,39 @@ export function AdminBookings() {
               ) : null}
               <div className="flex flex-wrap gap-2">
                 {liveDetail.flagged ? (
-                  <>
-                    <Button
-                      type="button"
-                      size="sm"
-                      className="rounded-full"
-                      onClick={() => {
-                        actions.resolveReport(liveDetail.id);
-                        toast.success(`Report resolved for ${liveDetail.ref}`);
-                      }}
-                    >
-                      Resolve issue
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="rounded-full"
-                      onClick={() => {
-                        actions.unflagBooking(liveDetail.id);
-                        toast.success(`${liveDetail.ref} unflagged`);
-                      }}
-                    >
-                      Unflag
-                    </Button>
-                  </>
-                ) : (
                   <Button
                     type="button"
                     size="sm"
-                    variant="outline"
                     className="rounded-full"
-                    onClick={() => {
-                      actions.flagBooking(liveDetail.id, "Flagged by admin for review.");
-                      toast.success(`${liveDetail.ref} flagged for review`);
-                    }}
+                    disabled={busy !== null}
+                    onClick={() =>
+                      void run(
+                        `resolve-${liveDetail.id}`,
+                        async () => {
+                          const updated = await resolveBookingReport(liveDetail.id);
+                          setDetail(updated);
+                          toast.success(`Report resolved for ${liveDetail.ref}`);
+                          await refresh();
+                        },
+                        "Could not resolve the report. Please retry.",
+                      )
+                    }
                   >
-                    <Flag aria-hidden="true" /> Flag booking
+                    {busy === `resolve-${liveDetail.id}` ? (
+                      <LoaderCircle aria-hidden="true" className="animate-spin" />
+                    ) : null}
+                    Resolve issue
                   </Button>
-                )}
-                {liveDetail.status !== "Cancelled" && liveDetail.status !== "Completed" ? (
+                ) : null}
+                {liveDetail.status !== "Cancelled" &&
+                liveDetail.status !== "Completed" &&
+                liveDetail.paymentStatus !== "Paid" ? (
                   <Button
                     type="button"
                     size="sm"
                     variant="destructive"
                     className="rounded-full"
+                    disabled={busy !== null}
                     onClick={() => setCancelTarget(liveDetail)}
                   >
                     Cancel booking
@@ -313,9 +361,17 @@ export function AdminBookings() {
         destructive
         onConfirm={() => {
           if (!cancelTarget) return;
-          actions.updateBookingStatus(cancelTarget.id, "Cancelled");
-          toast.success(`Booking ${cancelTarget.ref} cancelled`);
-          setDetail(null);
+          const target = cancelTarget;
+          void run(
+            `cancel-${target.id}`,
+            async () => {
+              await adminCancelBooking(target.id);
+              toast.success(`Booking ${target.ref} cancelled`);
+              setDetail(null);
+              await refresh();
+            },
+            "Could not cancel the booking. Please retry.",
+          );
         }}
       />
     </div>

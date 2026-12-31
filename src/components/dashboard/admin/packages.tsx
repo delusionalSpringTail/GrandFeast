@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Eye, Package, Pencil, Trash2 } from "lucide-react";
+import { Eye, LoaderCircle, Package, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -26,47 +26,82 @@ import { Textarea } from "@/components/ui/textarea";
 import { ConfirmDialog } from "@/components/dashboard/confirm-dialog";
 import { EmptyState } from "@/components/dashboard/empty-state";
 import { StatusBadge } from "@/components/dashboard/status-badge";
-import { useDashboardStore } from "@/lib/dashboard/data-store-provider";
+import {
+  adminEditPackage,
+  adminRemovePackage,
+  fetchAdminCategories,
+  fetchAdminManagers,
+  fetchAdminPackages,
+  setPackageVisibility,
+  useApiResource,
+  type CatalogPackage,
+} from "@/lib/dashboard/api-hooks";
 import { formatCurrency } from "@/lib/dashboard/format";
-import type { CateringPackage } from "@/lib/dashboard/types";
 import {
   CategoryIcon,
+  DashboardError,
+  DashboardLoading,
   FilterSelect,
   PageHeader,
   SearchField,
   inputCls,
   labelCls,
   tableWrapCls,
+  toastMutationError,
+  useDebouncedValue,
 } from "./shared";
 
 export function AdminPackages() {
-  const { data, actions } = useDashboardStore();
   const [query, setQuery] = useState("");
   const [categoryId, setCategoryId] = useState("all");
   const [managerId, setManagerId] = useState("all");
   const [visibility, setVisibility] = useState("all");
-  const [editing, setEditing] = useState<CateringPackage | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<CateringPackage | null>(null);
+  const debouncedQuery = useDebouncedValue(query);
+  // Admin package payloads don't embed manager/category; resolve from lists.
+  const packagesRes = useApiResource(
+    `admin-packages-${categoryId}-${managerId}-${visibility}-${debouncedQuery.trim()}`,
+    () =>
+      fetchAdminPackages({
+        search: debouncedQuery,
+        category: categoryId === "all" ? undefined : categoryId,
+        manager: managerId === "all" ? undefined : managerId,
+        visibility: visibility === "all" ? undefined : visibility,
+      }),
+  );
+  const categoriesRes = useApiResource("admin-categories", fetchAdminCategories);
+  const managersRes = useApiResource("admin-managers", () => fetchAdminManagers());
+  const [editing, setEditing] = useState<CatalogPackage | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<CatalogPackage | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
 
-  const managers = data.users.filter((u) => u.role === "manager");
-  const userById = useMemo(() => new Map(data.users.map((u) => [u.id, u])), [data.users]);
+  const packages = useMemo(
+    () => packagesRes.data?.packages ?? [],
+    [packagesRes.data],
+  );
+  const categories = useMemo(() => categoriesRes.data ?? [], [categoriesRes.data]);
+  const managers = useMemo(() => managersRes.data ?? [], [managersRes.data]);
+  const managerById = useMemo(
+    () => new Map(managers.map((m) => [m.id, m])),
+    [managers],
+  );
   const categoryById = useMemo(
-    () => new Map(data.categories.map((c) => [c.id, c])),
-    [data.categories],
+    () => new Map(categories.map((c) => [c.id, c])),
+    [categories],
   );
 
-  const filtered = data.packages.filter((pkg) => {
-    const q = query.trim().toLowerCase();
-    return (
-      (!q || pkg.name.toLowerCase().includes(q)) &&
-      (categoryId === "all" || pkg.categoryId === categoryId) &&
-      (managerId === "all" || pkg.managerId === managerId) &&
-      (visibility === "all" ||
-        (visibility === "visible" ? pkg.visible : !pkg.visible))
-    );
-  });
+  async function run(key: string, fn: () => Promise<void>, fallback: string) {
+    if (busy) return;
+    setBusy(key);
+    try {
+      await fn();
+    } catch (err) {
+      toastMutationError(err, fallback);
+    } finally {
+      setBusy(null);
+    }
+  }
 
-  function saveEdit() {
+  const saveEdit = () => {
     if (!editing) return;
     if (!editing.name.trim()) {
       toast.error("Package name is required");
@@ -80,9 +115,48 @@ export function AdminPackages() {
       toast.error("Guest range is invalid — max must be at least min");
       return;
     }
-    actions.upsertPackage({ ...editing, name: editing.name.trim() });
-    toast.success(`Saved ${editing.name}`);
-    setEditing(null);
+    const draft = editing;
+    void run(
+      "save",
+      async () => {
+        await adminEditPackage(draft.id, {
+          name: draft.name.trim(),
+          description: draft.description.trim(),
+          categoryId: draft.categoryId,
+          pricePerGuest: draft.pricePerGuest,
+          minGuests: draft.minGuests,
+          maxGuests: draft.maxGuests,
+          visible: draft.visible,
+        });
+        toast.success(`Saved ${draft.name.trim()}`);
+        setEditing(null);
+        await packagesRes.refetch();
+      },
+      "Could not save the package. Please retry.",
+    );
+  };
+
+  const toggleVisibility = (pkg: CatalogPackage) =>
+    run(
+      `visibility-${pkg.id}`,
+      async () => {
+        await setPackageVisibility(pkg.id, !pkg.visible);
+        toast.success(pkg.visible ? `${pkg.name} hidden` : `${pkg.name} is now visible`);
+        await packagesRes.refetch();
+      },
+      "Could not update visibility. Please retry.",
+    );
+
+  if (packagesRes.loading && !packagesRes.data) {
+    return <DashboardLoading label="Loading catering packages" />;
+  }
+  if (packagesRes.error && !packagesRes.data) {
+    return (
+      <DashboardError
+        message={packagesRes.error}
+        onRetry={() => void packagesRes.refetch()}
+      />
+    );
   }
 
   return (
@@ -99,7 +173,7 @@ export function AdminPackages() {
           onChange={setCategoryId}
           options={[
             { value: "all", label: "All categories" },
-            ...data.categories.map((c) => ({ value: c.id, label: c.name })),
+            ...categories.map((c) => ({ value: c.id, label: c.name })),
           ]}
         />
         <FilterSelect
@@ -123,7 +197,7 @@ export function AdminPackages() {
         />
       </div>
 
-      {filtered.length === 0 ? (
+      {packages.length === 0 ? (
         <EmptyState icon={Package} title="No packages match" description="Adjust the search or filters to see more packages." />
       ) : (
         <div className={tableWrapCls}>
@@ -141,9 +215,9 @@ export function AdminPackages() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filtered.map((pkg) => {
+              {packages.map((pkg) => {
                 const category = categoryById.get(pkg.categoryId);
-                const manager = userById.get(pkg.managerId);
+                const manager = managerById.get(pkg.managerId);
                 return (
                   <TableRow key={pkg.id}>
                     <TableCell>
@@ -163,7 +237,7 @@ export function AdminPackages() {
                       </span>
                     </TableCell>
                     <TableCell className="text-sm">{manager?.businessName ?? manager?.name ?? "—"}</TableCell>
-                    <TableCell className="text-sm">{category?.name ?? "—"}</TableCell>
+                    <TableCell className="text-sm">{category?.name ?? pkg.categoryName ?? "—"}</TableCell>
                     <TableCell className="text-right font-medium tabular-nums">{formatCurrency(pkg.pricePerGuest)}</TableCell>
                     <TableCell className="text-right tabular-nums">{pkg.minGuests}–{pkg.maxGuests}</TableCell>
                     <TableCell className="text-right tabular-nums">{pkg.menuItems.length}</TableCell>
@@ -172,10 +246,8 @@ export function AdminPackages() {
                         <Switch
                           aria-label={`${pkg.visible ? "Hide" : "Show"} ${pkg.name}`}
                           checked={pkg.visible}
-                          onCheckedChange={() => {
-                            actions.togglePackageVisibility(pkg.id);
-                            toast.success(pkg.visible ? `${pkg.name} hidden` : `${pkg.name} is now visible`);
-                          }}
+                          disabled={busy !== null}
+                          onCheckedChange={() => void toggleVisibility(pkg)}
                         />
                         <StatusBadge status={pkg.visible ? "Visible" : "Hidden"} />
                       </span>
@@ -197,6 +269,11 @@ export function AdminPackages() {
           </Table>
         </div>
       )}
+      {(packagesRes.data?.total ?? 0) > packages.length ? (
+        <p className="text-sm text-muted-foreground">
+          Showing {packages.length} of {packagesRes.data?.total} packages — search or filter to narrow the list.
+        </p>
+      ) : null}
 
       <Dialog open={editing !== null} onOpenChange={(open) => !open && setEditing(null)}>
         <DialogContent className="max-h-[88vh] overflow-y-auto rounded-3xl sm:max-w-lg">
@@ -244,17 +321,16 @@ export function AdminPackages() {
                       label="Package category"
                       value={editing.categoryId}
                       onChange={(categoryId) => setEditing({ ...editing, categoryId })}
-                      options={data.categories.map((c) => ({ value: c.id, label: c.name }))}
+                      options={categories.map((c) => ({ value: c.id, label: c.name }))}
                     />
                   </div>
                   <div className="space-y-1.5">
                     <span className={labelCls}>Manager</span>
-                    <FilterSelect
-                      label="Package manager"
-                      value={editing.managerId}
-                      onChange={(managerId) => setEditing({ ...editing, managerId })}
-                      options={managers.map((m) => ({ value: m.id, label: m.businessName ?? m.name }))}
-                    />
+                    <p className="flex h-10 items-center rounded-xl border border-input px-3 text-sm text-muted-foreground">
+                      {managerById.get(editing.managerId)?.businessName ??
+                        managerById.get(editing.managerId)?.name ??
+                        "—"}
+                    </p>
                   </div>
                 </div>
                 <label className="flex items-center justify-between gap-3 rounded-2xl border border-border/70 px-3.5 py-3 text-sm">
@@ -281,8 +357,11 @@ export function AdminPackages() {
                   </ul>
                 </div>
                 <DialogFooter>
-                  <Button type="button" variant="outline" className="rounded-full" onClick={() => setEditing(null)}>Cancel</Button>
-                  <Button type="submit" className="rounded-full">Save package</Button>
+                  <Button type="button" variant="outline" className="rounded-full" disabled={busy !== null} onClick={() => setEditing(null)}>Cancel</Button>
+                  <Button type="submit" className="rounded-full" disabled={busy !== null}>
+                    {busy === "save" ? <LoaderCircle aria-hidden="true" className="animate-spin" /> : null}
+                    Save package
+                  </Button>
                 </DialogFooter>
               </form>
             </>
@@ -299,8 +378,20 @@ export function AdminPackages() {
         destructive
         onConfirm={() => {
           if (!deleteTarget) return;
-          actions.deletePackage(deleteTarget.id);
-          toast.success(`Deleted ${deleteTarget.name}`);
+          const target = deleteTarget;
+          void run(
+            `delete-${target.id}`,
+            async () => {
+              const result = await adminRemovePackage(target.id);
+              toast.success(
+                result.softDeleted
+                  ? `${target.name} archived — ${result.bookingCount} booking${result.bookingCount === 1 ? "" : "s"} keep their history`
+                  : `Deleted ${target.name}`,
+              );
+              await packagesRes.refetch();
+            },
+            "Could not delete the package. Please retry.",
+          );
         }}
       />
     </div>

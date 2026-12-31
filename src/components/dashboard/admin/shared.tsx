@@ -1,6 +1,7 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 import {
   Briefcase,
   CakeSlice,
@@ -202,3 +203,31 @@ export function DetailRow({
 
 export const tableWrapCls =
   "overflow-x-auto rounded-3xl border border-border/80 bg-card/90 shadow-xs";
+
+// Loading/error states are shared with the customer dashboard.
+export { DashboardError, DashboardLoading } from "../user/shared";
+
+/** Debounce a search box before it becomes an API query key. */
+export function useDebouncedValue(value: string, delayMs = 300): string {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), delayMs);
+    return () => clearTimeout(timer);
+  }, [value, delayMs]);
+  return debounced;
+}
+
+/** Toast a mutation failure with the server message when available. */
+export function toastMutationError(err: unknown, fallback: string) {
+  toast.error(err instanceof Error ? err.message : fallback);
+}
+
+/** "2026-12" (analytics monthlyTrend) -> "Dec 26" chart label. */
+export function monthLabel(month: string): string {
+  const [year, m] = month.split("-").map(Number);
+  if (!year || !m) return month;
+  return new Date(year, m - 1, 1).toLocaleDateString("en-GB", {
+    month: "short",
+    year: "2-digit",
+  });
+}

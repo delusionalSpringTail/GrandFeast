@@ -24,10 +24,21 @@ import {
 import { ConfirmDialog } from "@/components/dashboard/confirm-dialog";
 import { EmptyState } from "@/components/dashboard/empty-state";
 import { StatusBadge } from "@/components/dashboard/status-badge";
-import { useDashboardStore } from "@/lib/dashboard/data-store-provider";
-import { formatCurrency, formatDate } from "@/lib/dashboard/format";
-import type { DashboardUser, UserRole } from "@/lib/dashboard/types";
+import { useSession } from "@/lib/auth-client";
 import {
+  fetchAdminCustomers,
+  fetchAdminTransactions,
+  fetchCustomerDetail,
+  setUserBlocked,
+  setUserRole,
+  useApiResource,
+  type AdminUser,
+} from "@/lib/dashboard/api-hooks";
+import { formatCurrency, formatDate } from "@/lib/dashboard/format";
+import type { UserRole } from "@/lib/dashboard/types";
+import {
+  DashboardError,
+  DashboardLoading,
   DetailRow,
   FilterSelect,
   PageHeader,
@@ -35,6 +46,8 @@ import {
   UserCell,
   labelCls,
   tableWrapCls,
+  toastMutationError,
+  useDebouncedValue,
 } from "./shared";
 
 const ROLE_OPTIONS = [
@@ -43,34 +56,74 @@ const ROLE_OPTIONS = [
   { value: "admin", label: "Admin" },
 ];
 
-/** Seeded platform admin — role/block locked to prevent self-demotion. */
-const PROTECTED_ADMIN_ID = "usr-admin";
-
 export function AdminCustomers() {
-  const { data, actions } = useDashboardStore();
+  const { data: session } = useSession();
+  const selfId = session?.user?.id;
   const [query, setQuery] = useState("");
-  const [detail, setDetail] = useState<DashboardUser | null>(null);
+  const [roleFilter, setRoleFilter] = useState("all");
+  const debouncedQuery = useDebouncedValue(query);
+  const customersRes = useApiResource(
+    `admin-customers-${roleFilter}-${debouncedQuery.trim()}`,
+    () =>
+      fetchAdminCustomers({
+        search: debouncedQuery,
+        role: roleFilter === "all" ? undefined : roleFilter,
+      }),
+  );
+  // Customer list carries bookingCount but no total paid; derive from payments.
+  const txnsRes = useApiResource("admin-transactions", () =>
+    fetchAdminTransactions(),
+  );
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const detailRes = useApiResource(
+    detailId ? `admin-customer-detail-${detailId}` : "admin-customer-detail-none",
+    () => (detailId ? fetchCustomerDetail(detailId) : Promise.resolve(null)),
+  );
   const [roleChange, setRoleChange] = useState<{
-    user: DashboardUser;
+    user: AdminUser;
     role: UserRole;
   } | null>(null);
-  const [blockTarget, setBlockTarget] = useState<DashboardUser | null>(null);
+  const [blockTarget, setBlockTarget] = useState<AdminUser | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return data.users;
-    return data.users.filter(
-      (u) =>
-        u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q),
+  const users = useMemo(
+    () => customersRes.data?.users ?? [],
+    [customersRes.data],
+  );
+  const paidByCustomer = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const txn of txnsRes.data ?? []) {
+      if (txn.status !== "Successful") continue;
+      map.set(txn.customerId, (map.get(txn.customerId) ?? 0) + txn.amount);
+    }
+    return map;
+  }, [txnsRes.data]);
+
+  async function run(fn: () => Promise<void>, fallback: string) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await fn();
+    } catch (err) {
+      toastMutationError(err, fallback);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (customersRes.loading && !customersRes.data) {
+    return <DashboardLoading label="Loading customers" />;
+  }
+  if (customersRes.error && !customersRes.data) {
+    return (
+      <DashboardError
+        message={customersRes.error}
+        onRetry={() => void customersRes.refetch()}
+      />
     );
-  }, [data.users, query]);
+  }
 
-  const bookingCount = (userId: string) =>
-    data.bookings.filter((b) => b.customerId === userId).length;
-  const totalPaid = (userId: string) =>
-    data.transactions
-      .filter((t) => t.customerId === userId && t.status === "Successful")
-      .reduce((sum, t) => sum + t.amount, 0);
+  const detail = detailRes.data;
 
   return (
     <div className="space-y-6">
@@ -78,16 +131,28 @@ export function AdminCustomers() {
         title="Customers"
         description="Search accounts, review booking history, and manage roles and access."
       />
-      <SearchField
-        label="Search customers by name or email"
-        placeholder="Search by name or email…"
-        value={query}
-        onChange={setQuery}
-        className="max-w-md"
-      />
+      <div className="flex flex-wrap gap-3">
+        <SearchField
+          label="Search customers by name or email"
+          placeholder="Search by name or email…"
+          value={query}
+          onChange={setQuery}
+          className="w-full max-w-md"
+        />
+        <FilterSelect
+          label="Filter by role"
+          value={roleFilter}
+          onChange={setRoleFilter}
+          className="w-44"
+          options={[
+            { value: "all", label: "All roles" },
+            ...ROLE_OPTIONS,
+          ]}
+        />
+      </div>
 
-      {filtered.length === 0 ? (
-        <EmptyState icon={Users} title="No customers found" description="Try a different name or email search." />
+      {users.length === 0 ? (
+        <EmptyState icon={Users} title="No customers found" description="Try a different name, email, or role filter." />
       ) : (
         <div className={tableWrapCls}>
           <Table className="min-w-[920px]">
@@ -105,18 +170,20 @@ export function AdminCustomers() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filtered.map((user) => {
-                const protectedAdmin = user.id === PROTECTED_ADMIN_ID;
+              {users.map((user) => {
+                const isSelf = user.id === selfId;
                 return (
                   <TableRow key={user.id}>
                     <TableCell><UserCell user={user} /></TableCell>
                     <TableCell className="tabular-nums">{user.phone ?? "—"}</TableCell>
-                    <TableCell>{formatDate(user.joinedAt)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{bookingCount(user.id)}</TableCell>
-                    <TableCell className="text-right font-medium tabular-nums">{formatCurrency(totalPaid(user.id))}</TableCell>
+                    <TableCell>{user.joinedAt ? formatDate(user.joinedAt) : "—"}</TableCell>
+                    <TableCell className="text-right tabular-nums">{user.bookingCount ?? 0}</TableCell>
+                    <TableCell className="text-right font-medium tabular-nums">
+                      {formatCurrency(paidByCustomer.get(user.id) ?? 0)}
+                    </TableCell>
                     <TableCell>
-                      {protectedAdmin ? (
-                        <span className="text-sm font-medium text-foreground" title="Admin account — role locked to prevent self-demotion">
+                      {isSelf ? (
+                        <span className="text-sm font-medium text-foreground" title="Your account — role locked to prevent self-demotion">
                           Admin
                         </span>
                       ) : (
@@ -145,7 +212,7 @@ export function AdminCustomers() {
                         <Switch
                           aria-label={`${user.isBlocked ? "Unblock" : "Block"} ${user.name}`}
                           checked={user.isBlocked}
-                          disabled={protectedAdmin}
+                          disabled={isSelf || busy}
                           onCheckedChange={() => setBlockTarget(user)}
                         />
                         {user.isBlocked ? <StatusBadge status="Blocked" /> : null}
@@ -153,7 +220,7 @@ export function AdminCustomers() {
                     </TableCell>
                     <TableCell>
                       <div className="flex justify-end">
-                        <Button type="button" size="sm" variant="outline" className="rounded-full" onClick={() => setDetail(user)}>
+                        <Button type="button" size="sm" variant="outline" className="rounded-full" onClick={() => setDetailId(user.id)}>
                           <Eye aria-hidden="true" /> View
                         </Button>
                       </div>
@@ -165,31 +232,69 @@ export function AdminCustomers() {
           </Table>
         </div>
       )}
+      {(customersRes.data?.total ?? 0) > users.length ? (
+        <p className="text-sm text-muted-foreground">
+          Showing {users.length} of {customersRes.data?.total} accounts — search to narrow the list.
+        </p>
+      ) : null}
 
-      <Dialog open={detail !== null} onOpenChange={(open) => !open && setDetail(null)}>
-        <DialogContent className="rounded-3xl sm:max-w-md">
-          {detail ? (
+      <Dialog open={detailId !== null} onOpenChange={(open) => !open && setDetailId(null)}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto rounded-3xl sm:max-w-md">
+          {detailRes.loading && !detail ? (
+            <p className="text-sm text-muted-foreground">Loading customer…</p>
+          ) : detailRes.error && !detail ? (
+            <p className="text-sm text-destructive">{detailRes.error}</p>
+          ) : detail ? (
             <>
               <DialogHeader>
-                <DialogTitle>{detail.name}</DialogTitle>
-                <DialogDescription>{detail.email}</DialogDescription>
+                <DialogTitle>{detail.customer.name}</DialogTitle>
+                <DialogDescription>{detail.customer.email}</DialogDescription>
               </DialogHeader>
               <dl className="divide-y divide-border/70">
-                <DetailRow label="Phone">{detail.phone ?? "—"}</DetailRow>
-                <DetailRow label="Joined">{formatDate(detail.joinedAt)}</DetailRow>
-                <DetailRow label="Role">{detail.role}</DetailRow>
-                <DetailRow label="Bookings">{bookingCount(detail.id)}</DetailRow>
-                <DetailRow label="Total paid">{formatCurrency(totalPaid(detail.id))}</DetailRow>
+                <DetailRow label="Phone">{detail.customer.phone ?? "—"}</DetailRow>
+                <DetailRow label="Joined">
+                  {detail.customer.joinedAt ? formatDate(detail.customer.joinedAt) : "—"}
+                </DetailRow>
+                <DetailRow label="Role">{detail.customer.role}</DetailRow>
+                <DetailRow label="Bookings">{detail.bookings.length}</DetailRow>
+                <DetailRow label="Total paid">
+                  {formatCurrency(paidByCustomer.get(detail.customer.id) ?? 0)}
+                </DetailRow>
                 <DetailRow label="Manager request">
-                  {detail.managerRequest ? <StatusBadge status="Pending" /> : "None"}
+                  {detail.customer.managerRequest ? <StatusBadge status="Pending" /> : "None"}
                 </DetailRow>
                 <DetailRow label="Access">
-                  <StatusBadge status={detail.isBlocked ? "Blocked" : "Active"} />
+                  <StatusBadge status={detail.customer.isBlocked ? "Blocked" : "Active"} />
                 </DetailRow>
-                {detail.businessName ? (
-                  <DetailRow label="Business">{detail.businessName}</DetailRow>
+                {detail.customer.businessName ? (
+                  <DetailRow label="Business">{detail.customer.businessName}</DetailRow>
                 ) : null}
               </dl>
+              <div>
+                <h3 className="text-sm font-semibold text-foreground">
+                  Booking history ({detail.bookings.length})
+                </h3>
+                {detail.bookings.length === 0 ? (
+                  <p className="mt-1.5 text-sm text-muted-foreground">No bookings yet.</p>
+                ) : (
+                  <ul className="mt-2 space-y-2">
+                    {detail.bookings.map((booking) => (
+                      <li key={booking.id} className="flex items-center justify-between gap-3 rounded-2xl border border-border/70 px-3.5 py-2.5 text-sm">
+                        <span className="min-w-0">
+                          <span className="block truncate font-medium text-foreground">
+                            {booking.packageName}
+                          </span>
+                          <span className="block text-xs text-muted-foreground">
+                            {booking.ref} · {formatDate(booking.eventDate)} ·{" "}
+                            {formatCurrency(booking.totalAmount)}
+                          </span>
+                        </span>
+                        <StatusBadge status={booking.status} />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             </>
           ) : null}
         </DialogContent>
@@ -207,8 +312,12 @@ export function AdminCustomers() {
         confirmLabel="Change role"
         onConfirm={() => {
           if (!roleChange) return;
-          actions.setUserRole(roleChange.user.id, roleChange.role);
-          toast.success(`${roleChange.user.name} is now ${roleChange.role}`);
+          const { user, role } = roleChange;
+          void run(async () => {
+            await setUserRole(user.id, role);
+            toast.success(`${user.name} is now ${role}`);
+            await customersRes.refetch();
+          }, "Could not change the role. Please retry.");
         }}
       />
       <ConfirmDialog
@@ -226,12 +335,16 @@ export function AdminCustomers() {
         destructive={!blockTarget?.isBlocked}
         onConfirm={() => {
           if (!blockTarget) return;
-          actions.setUserBlocked(blockTarget.id, !blockTarget.isBlocked);
-          toast.success(
-            blockTarget.isBlocked
-              ? `${blockTarget.name} unblocked`
-              : `${blockTarget.name} blocked`,
-          );
+          const target = blockTarget;
+          void run(async () => {
+            await setUserBlocked(target.id, !target.isBlocked);
+            toast.success(
+              target.isBlocked
+                ? `${target.name} unblocked`
+                : `${target.name} blocked`,
+            );
+            await customersRes.refetch();
+          }, "Could not update the account. Please retry.");
         }}
       />
       <p className={labelCls + " sr-only"}>Role changes require confirmation.</p>

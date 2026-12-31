@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { LayoutGrid, Pencil, Plus, Trash2 } from "lucide-react";
+import { LayoutGrid, LoaderCircle, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -17,59 +17,94 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { ConfirmDialog } from "@/components/dashboard/confirm-dialog";
 import { EmptyState } from "@/components/dashboard/empty-state";
-import { useDashboardStore } from "@/lib/dashboard/data-store-provider";
-import type { Category } from "@/lib/dashboard/types";
+import {
+  createCategory,
+  deleteCategory,
+  fetchAdminCategories,
+  updateCategory,
+  useApiResource,
+  type AdminCategory,
+} from "@/lib/dashboard/api-hooks";
 import {
   CATEGORY_ICONS,
   CategoryIcon,
+  DashboardError,
+  DashboardLoading,
   FilterSelect,
   PageHeader,
   inputCls,
   labelCls,
+  toastMutationError,
 } from "./shared";
 
-const emptyCategory = (): Category => ({
-  id: `cat-${Date.now()}`,
+/** Draft with empty id = create; existing id = edit. */
+const emptyCategory = (): AdminCategory => ({
+  id: "",
   name: "",
   description: "",
   icon: "UtensilsCrossed",
   imageUrl: "",
+  packageCount: 0,
 });
 
 export function AdminCategories() {
-  const { data, actions } = useDashboardStore();
-  const [editing, setEditing] = useState<Category | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<Category | null>(null);
+  const categoriesRes = useApiResource("admin-categories", fetchAdminCategories);
+  const [editing, setEditing] = useState<AdminCategory | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<AdminCategory | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  const packageCount = (categoryId: string) =>
-    data.packages.filter((p) => p.categoryId === categoryId).length;
+  const categories = categoriesRes.data ?? [];
 
-  function save() {
-    if (!editing) return;
+  async function save() {
+    if (!editing || busy) return;
     if (!editing.name.trim()) {
       toast.error("Category name is required");
       return;
     }
-    const exists = data.categories.some((c) => c.id === editing.id);
-    actions.upsertCategory({
-      ...editing,
+    const input = {
       name: editing.name.trim(),
       description: editing.description.trim(),
-      imageUrl: editing.imageUrl?.trim() || undefined,
-    });
-    toast.success(exists ? `Saved ${editing.name}` : `Created ${editing.name}`);
-    setEditing(null);
+      icon: editing.icon,
+      imageUrl: editing.imageUrl?.trim() || null,
+    };
+    setBusy(true);
+    try {
+      if (editing.id) {
+        await updateCategory(editing.id, input);
+        toast.success(`Saved ${input.name}`);
+      } else {
+        await createCategory(input);
+        toast.success(`Created ${input.name}`);
+      }
+      setEditing(null);
+      await categoriesRes.refetch();
+    } catch (err) {
+      toastMutationError(err, "Could not save the category. Please retry.");
+    } finally {
+      setBusy(false);
+    }
   }
 
-  function requestDelete(category: Category) {
-    const count = packageCount(category.id);
-    if (count > 0) {
+  function requestDelete(category: AdminCategory) {
+    if (category.packageCount > 0) {
       toast.error(
-        `${category.name} is used by ${count} package${count === 1 ? "" : "s"} — move or delete those packages first`,
+        `${category.name} is used by ${category.packageCount} package${category.packageCount === 1 ? "" : "s"} — move or delete those packages first`,
       );
       return;
     }
     setDeleteTarget(category);
+  }
+
+  if (categoriesRes.loading && !categoriesRes.data) {
+    return <DashboardLoading label="Loading catering categories" />;
+  }
+  if (categoriesRes.error && !categoriesRes.data) {
+    return (
+      <DashboardError
+        message={categoriesRes.error}
+        onRetry={() => void categoriesRes.refetch()}
+      />
+    );
   }
 
   return (
@@ -84,11 +119,11 @@ export function AdminCategories() {
         }
       />
 
-      {data.categories.length === 0 ? (
+      {categories.length === 0 ? (
         <EmptyState icon={LayoutGrid} title="No categories yet" description="Create your first catering category to organize packages." />
       ) : (
         <section aria-label="Categories" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {data.categories.map((category) => (
+          {categories.map((category) => (
             <Card key={category.id} className="min-w-0 overflow-hidden rounded-3xl border-border/80 bg-card/90 shadow-xs">
               {category.imageUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -102,7 +137,7 @@ export function AdminCategories() {
                   <div className="min-w-0">
                     <h2 className="truncate font-semibold text-foreground">{category.name}</h2>
                     <p className="text-xs text-muted-foreground tabular-nums">
-                      {packageCount(category.id)} package{packageCount(category.id) === 1 ? "" : "s"}
+                      {category.packageCount} package{category.packageCount === 1 ? "" : "s"}
                     </p>
                   </div>
                 </div>
@@ -127,14 +162,14 @@ export function AdminCategories() {
             <>
               <DialogHeader>
                 <DialogTitle>
-                  {data.categories.some((c) => c.id === editing.id) ? "Edit category" : "New category"}
+                  {editing.id ? "Edit category" : "New category"}
                 </DialogTitle>
                 <DialogDescription>Pick an icon, or add an image URL for a richer card.</DialogDescription>
               </DialogHeader>
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  save();
+                  void save();
                 }}
                 className="space-y-4"
               >
@@ -170,8 +205,11 @@ export function AdminCategories() {
                   <input id="cat-image" type="url" value={editing.imageUrl ?? ""} onChange={(e) => setEditing({ ...editing, imageUrl: e.target.value })} placeholder="https://…" className={inputCls} />
                 </div>
                 <DialogFooter>
-                  <Button type="button" variant="outline" className="rounded-full" onClick={() => setEditing(null)}>Cancel</Button>
-                  <Button type="submit" className="rounded-full">Save category</Button>
+                  <Button type="button" variant="outline" className="rounded-full" disabled={busy} onClick={() => setEditing(null)}>Cancel</Button>
+                  <Button type="submit" className="rounded-full" disabled={busy}>
+                    {busy ? <LoaderCircle aria-hidden="true" className="animate-spin" /> : null}
+                    Save category
+                  </Button>
                 </DialogFooter>
               </form>
             </>
@@ -187,9 +225,20 @@ export function AdminCategories() {
         confirmLabel="Delete category"
         destructive
         onConfirm={() => {
-          if (!deleteTarget) return;
-          actions.deleteCategory(deleteTarget.id);
-          toast.success(`Deleted ${deleteTarget.name}`);
+          if (!deleteTarget || busy) return;
+          const target = deleteTarget;
+          setBusy(true);
+          void (async () => {
+            try {
+              await deleteCategory(target.id);
+              toast.success(`Deleted ${target.name}`);
+              await categoriesRes.refetch();
+            } catch (err) {
+              toastMutationError(err, "Could not delete the category. Please retry.");
+            } finally {
+              setBusy(false);
+            }
+          })();
         }}
       />
     </div>

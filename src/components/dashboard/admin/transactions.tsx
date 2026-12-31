@@ -15,10 +15,22 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EmptyState } from "@/components/dashboard/empty-state";
 import { StatCard } from "@/components/dashboard/stat-card";
 import { StatusBadge } from "@/components/dashboard/status-badge";
-import { useDashboardStore } from "@/lib/dashboard/data-store-provider";
+import {
+  fetchAdminBookings,
+  fetchAdminCustomers,
+  fetchAdminManagers,
+  fetchAdminTransactions,
+  useApiResource,
+} from "@/lib/dashboard/api-hooks";
 import { formatCurrency, formatDate, formatDateTime } from "@/lib/dashboard/format";
 import type { TransactionStatus } from "@/lib/dashboard/types";
-import { PageHeader, UserCell, tableWrapCls } from "./shared";
+import {
+  DashboardError,
+  DashboardLoading,
+  PageHeader,
+  UserCell,
+  tableWrapCls,
+} from "./shared";
 
 const FILTERS: { value: string; label: string }[] = [
   { value: "all", label: "All" },
@@ -30,29 +42,58 @@ const FILTERS: { value: string; label: string }[] = [
 ];
 
 export function AdminTransactions() {
-  const { data } = useDashboardStore();
+  const txnsRes = useApiResource("admin-transactions", () =>
+    fetchAdminTransactions(),
+  );
+  const awaitingRes = useApiResource("admin-awaiting-payment", () =>
+    fetchAdminBookings({ status: "Completed", paymentStatus: "Awaiting Payment" }),
+  );
+  // Transaction payloads carry ids only; resolve names from the directory.
+  const customersRes = useApiResource("admin-overview-customers", () =>
+    fetchAdminCustomers({}),
+  );
+  const managersRes = useApiResource("admin-managers", () => fetchAdminManagers());
   const [filter, setFilter] = useState("all");
 
-  const userById = useMemo(() => new Map(data.users.map((u) => [u.id, u])), [data.users]);
-  const bookingById = useMemo(
-    () => new Map(data.bookings.map((b) => [b.id, b])),
-    [data.bookings],
+  const transactions = useMemo(() => txnsRes.data ?? [], [txnsRes.data]);
+  const awaiting = useMemo(
+    () => awaitingRes.data?.bookings ?? [],
+    [awaitingRes.data],
+  );
+  const userById = useMemo(
+    () =>
+      new Map(
+        [
+          ...(customersRes.data?.users ?? []),
+          ...(managersRes.data ?? []),
+        ].map((u) => [u.id, u]),
+      ),
+    [customersRes.data, managersRes.data],
   );
 
   const sumBy = (status: TransactionStatus) =>
-    data.transactions
+    transactions
       .filter((t) => t.status === status)
       .reduce((sum, t) => sum + t.amount, 0);
   const countBy = (status: TransactionStatus) =>
-    data.transactions.filter((t) => t.status === status).length;
+    transactions.filter((t) => t.status === status).length;
 
-  const awaiting = data.bookings.filter(
-    (b) => b.status === "Completed" && b.paymentStatus === "Awaiting Payment",
-  );
   const filtered =
     filter === "all"
-      ? data.transactions
-      : data.transactions.filter((t) => t.status === filter);
+      ? transactions
+      : transactions.filter((t) => t.status === filter);
+
+  if (txnsRes.loading && !txnsRes.data) {
+    return <DashboardLoading label="Loading transactions" />;
+  }
+  if (txnsRes.error && !txnsRes.data) {
+    return (
+      <DashboardError
+        message={txnsRes.error}
+        onRetry={() => void txnsRes.refetch()}
+      />
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -73,14 +114,18 @@ export function AdminTransactions() {
           {FILTERS.map((item) => (
             <TabsTrigger key={item.value} value={item.value} className="rounded-full">
               {item.label}
-              {item.value === "awaiting" ? ` (${awaiting.length})` : ""}
+              {item.value === "awaiting"
+                ? ` (${awaitingRes.data?.total ?? awaiting.length})`
+                : ""}
             </TabsTrigger>
           ))}
         </TabsList>
       </Tabs>
 
       {filter === "awaiting" ? (
-        awaiting.length === 0 ? (
+        awaitingRes.loading && !awaitingRes.data ? (
+          <p className="text-sm text-muted-foreground">Loading awaiting payments…</p>
+        ) : awaiting.length === 0 ? (
           <EmptyState icon={ArrowDownCircle} title="Nothing awaiting payment" description="Every completed event has been settled." />
         ) : (
           <div className={tableWrapCls}>
@@ -101,7 +146,9 @@ export function AdminTransactions() {
                     <TableCell className="font-medium tabular-nums">{booking.ref}</TableCell>
                     <TableCell><UserCell user={userById.get(booking.customerId)} /></TableCell>
                     <TableCell className="text-sm">
-                      {userById.get(booking.managerId)?.businessName ??
+                      {booking.manager?.businessName ??
+                        booking.manager?.name ??
+                        userById.get(booking.managerId)?.businessName ??
                         userById.get(booking.managerId)?.name ??
                         "—"}
                     </TableCell>
@@ -135,7 +182,7 @@ export function AdminTransactions() {
               {filtered.map((txn) => (
                 <TableRow key={txn.id}>
                   <TableCell className="font-medium tabular-nums">{txn.ref}</TableCell>
-                  <TableCell className="tabular-nums">{bookingById.get(txn.bookingId)?.ref ?? "—"}</TableCell>
+                  <TableCell className="tabular-nums">{txn.bookingRef ?? "—"}</TableCell>
                   <TableCell><UserCell user={userById.get(txn.customerId)} /></TableCell>
                   <TableCell className="text-sm">
                     {userById.get(txn.managerId)?.businessName ??
@@ -144,7 +191,9 @@ export function AdminTransactions() {
                   </TableCell>
                   <TableCell className="text-right font-medium tabular-nums">{formatCurrency(txn.amount)}</TableCell>
                   <TableCell className="text-sm">{txn.method}</TableCell>
-                  <TableCell className="text-sm whitespace-nowrap">{formatDateTime(txn.createdAt)}</TableCell>
+                  <TableCell className="text-sm whitespace-nowrap">
+                    {txn.createdAt ? formatDateTime(txn.createdAt) : "—"}
+                  </TableCell>
                   <TableCell><StatusBadge status={txn.status} /></TableCell>
                 </TableRow>
               ))}
