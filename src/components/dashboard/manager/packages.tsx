@@ -6,6 +6,7 @@ import {
   ArrowUp,
   Eye,
   EyeOff,
+  LoaderCircle,
   Package,
   Pencil,
   Plus,
@@ -30,8 +31,16 @@ import { Textarea } from "@/components/ui/textarea";
 import { ConfirmDialog } from "@/components/dashboard/confirm-dialog";
 import { EmptyState } from "@/components/dashboard/empty-state";
 import { StatusBadge } from "@/components/dashboard/status-badge";
+import {
+  createPackage,
+  deletePackage,
+  fetchCategories,
+  fetchMyPackages,
+  updatePackage,
+  useApiResource,
+  type PackageInput,
+} from "@/lib/dashboard/api-hooks";
 import { formatCurrency } from "@/lib/dashboard/format";
-import { DEMO_MANAGER_ID } from "@/lib/dashboard/mock-data";
 import type {
   CateringPackage,
   MenuItem,
@@ -45,7 +54,11 @@ import {
   inputCls,
   labelCls,
 } from "../admin/shared";
-import { categoryName, useManagerScope } from "./shared";
+import {
+  categoryName,
+  DashboardError,
+  DashboardLoading,
+} from "./shared";
 
 const MENU_CATEGORIES: MenuItemCategory[] = [
   "Starter",
@@ -98,7 +111,12 @@ function toDraft(pkg: CateringPackage): PackageDraft {
 }
 
 export function ManagerPackages() {
-  const { data, actions, packages } = useManagerScope();
+  const packagesRes = useApiResource("manager-packages", fetchMyPackages);
+  const categoriesRes = useApiResource("categories", fetchCategories);
+  const packages = useMemo(() => packagesRes.data ?? [], [packagesRes.data]);
+  const categories = categoriesRes.data ?? [];
+  const [saving, setSaving] = useState(false);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("all");
   const [draft, setDraft] = useState<PackageDraft | null>(null);
@@ -123,7 +141,7 @@ export function ManagerPackages() {
     setDraft({
       name: "",
       description: "",
-      categoryId: data.categories[0]?.id ?? "",
+      categoryId: categories[0]?.id ?? "",
       pricePerGuest: "",
       minGuests: "50",
       maxGuests: "500",
@@ -162,15 +180,20 @@ export function ManagerPackages() {
     });
   }
 
-  function save() {
-    if (!draft) return;
+  async function save() {
+    if (!draft || saving) return;
     const price = Number(draft.pricePerGuest);
     const min = Number(draft.minGuests);
     const max = Number(draft.maxGuests);
     const items = draft.menuItems.filter((m) => m.name.trim());
     const nextErrors: string[] = [];
     if (!draft.name.trim()) nextErrors.push("Package name is required.");
-    if (!draft.categoryId) nextErrors.push("Choose a category.");
+    if (!draft.categoryId)
+      nextErrors.push(
+        categories.length
+          ? "Choose a category."
+          : "No categories exist yet — an admin needs to add one first.",
+      );
     if (!Number.isFinite(price) || price <= 0)
       nextErrors.push("Price per guest must be greater than 0.");
     if (!Number.isFinite(min) || min < 1)
@@ -182,10 +205,7 @@ export function ManagerPackages() {
     setErrors(nextErrors);
     if (nextErrors.length) return;
 
-    actions.upsertPackage({
-      id: draft.id ?? `pkg-${Date.now()}`,
-      // Ownership is forced — a manager can only ever save their own.
-      managerId: DEMO_MANAGER_ID,
+    const input: PackageInput = {
       categoryId: draft.categoryId,
       name: draft.name.trim(),
       description: draft.description.trim(),
@@ -193,21 +213,105 @@ export function ManagerPackages() {
       minGuests: min,
       maxGuests: max,
       visible: draft.visible,
-      imageUrl: draft.imageUrl.trim() || undefined,
+      imageUrl: draft.imageUrl.trim() || null,
       dietaryTags: draft.dietaryTags
         .split(",")
         .map((t) => t.trim())
         .filter(Boolean),
       menuItems: items.map((m) => ({
-        ...m,
         name: m.name.trim(),
+        category: m.category,
         description: m.description.trim(),
-        dietaryTag: m.dietaryTag?.trim() || undefined,
+        ...(m.dietaryTag?.trim()
+          ? { dietaryTag: m.dietaryTag.trim() }
+          : {}),
       })),
-      rating: draft.rating,
-    });
-    toast.success(draft.id ? "Package updated" : "Package created");
-    setDraft(null);
+    };
+    setSaving(true);
+    try {
+      if (draft.id) {
+        await updatePackage(draft.id, input);
+        toast.success("Package updated");
+      } else {
+        await createPackage(input);
+        toast.success("Package created");
+      }
+      setDraft(null);
+      await packagesRes.refetch();
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Could not save the package. Please retry.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function toggleVisibility(pkg: CateringPackage) {
+    if (togglingId) return;
+    setTogglingId(pkg.id);
+    try {
+      await updatePackage(pkg.id, { visible: !pkg.visible });
+      toast.success(
+        pkg.visible
+          ? "Package hidden from customers"
+          : "Package visible to customers",
+      );
+      await packagesRes.refetch();
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Could not change visibility. Please retry.",
+      );
+    } finally {
+      setTogglingId(null);
+    }
+  }
+
+  async function confirmDelete() {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    try {
+      const result = await deletePackage(target.id);
+      toast.success(
+        result.softDeleted
+          ? `“${target.name}” archived — existing bookings keep their history`
+          : "Package deleted",
+      );
+      await packagesRes.refetch();
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Could not delete the package. Please retry.",
+      );
+    }
+  }
+
+  if (
+    (packagesRes.loading && !packagesRes.data) ||
+    (categoriesRes.loading && !categoriesRes.data)
+  ) {
+    return <DashboardLoading label="Loading your packages" />;
+  }
+  if (packagesRes.error && !packagesRes.data) {
+    return (
+      <DashboardError
+        message={packagesRes.error}
+        onRetry={() => void packagesRes.refetch()}
+      />
+    );
+  }
+  if (categoriesRes.error && !categoriesRes.data) {
+    return (
+      <DashboardError
+        message={categoriesRes.error}
+        onRetry={() => void categoriesRes.refetch()}
+      />
+    );
   }
 
   return (
@@ -238,7 +342,7 @@ export function ManagerPackages() {
           className="sm:w-56"
           options={[
             { value: "all", label: "All categories" },
-            ...data.categories.map((c) => ({ value: c.id, label: c.name })),
+            ...categories.map((c) => ({ value: c.id, label: c.name })),
           ]}
         />
       </div>
@@ -258,7 +362,7 @@ export function ManagerPackages() {
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {filtered.map((pkg) => {
-            const cat = data.categories.find((c) => c.id === pkg.categoryId);
+            const cat = categories.find((c) => c.id === pkg.categoryId);
             return (
               <Card
                 key={pkg.id}
@@ -278,9 +382,8 @@ export function ManagerPackages() {
                           {pkg.name}
                         </h2>
                         <p className="text-xs text-muted-foreground">
-                          {categoryName(data, pkg.categoryId)}
-                          {pkg.rating ? ` · ★ ${pkg.rating}` : ""}
-                        </p>
+                          {categoryName(categories, pkg.categoryId)}
+                                                  </p>
                       </div>
                     </div>
                     <StatusBadge status={pkg.visible ? "Visible" : "Hidden"} />
@@ -324,14 +427,8 @@ export function ManagerPackages() {
                     <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
                       <Switch
                         checked={pkg.visible}
-                        onCheckedChange={() => {
-                          actions.togglePackageVisibility(pkg.id);
-                          toast.success(
-                            pkg.visible
-                              ? "Package hidden from customers"
-                              : "Package visible to customers",
-                          );
-                        }}
+                        disabled={togglingId === pkg.id}
+                        onCheckedChange={() => void toggleVisibility(pkg)}
                         aria-label={`Toggle visibility of ${pkg.name}`}
                       />
                       {pkg.visible ? (
@@ -439,7 +536,7 @@ export function ManagerPackages() {
                     label="Package category"
                     value={draft.categoryId}
                     onChange={(v) => patchDraft({ categoryId: v })}
-                    options={data.categories.map((c) => ({
+                    options={categories.map((c) => ({
                       value: c.id,
                       label: c.name,
                     }))}
@@ -658,7 +755,15 @@ export function ManagerPackages() {
             >
               Cancel
             </Button>
-            <Button type="button" className="rounded-full" onClick={save}>
+            <Button
+              type="button"
+              className="rounded-full"
+              disabled={saving}
+              onClick={() => void save()}
+            >
+              {saving ? (
+                <LoaderCircle aria-hidden="true" className="animate-spin" />
+              ) : null}
               {draft?.id ? "Save changes" : "Create package"}
             </Button>
           </DialogFooter>
@@ -671,14 +776,10 @@ export function ManagerPackages() {
           if (!open) setDeleteTarget(null);
         }}
         title={`Delete “${deleteTarget?.name ?? ""}”?`}
-        description="This removes the package from your catalogue. Existing bookings keep their agreed total."
+        description="This removes the package from your catalogue. If bookings already reference it, the package is archived (soft-deleted) and hidden instead of erased, so existing bookings keep their agreed total and history."
         confirmLabel="Delete package"
         destructive
-        onConfirm={() => {
-          if (!deleteTarget) return;
-          actions.deletePackage(deleteTarget.id);
-          toast.success("Package deleted");
-        }}
+        onConfirm={() => void confirmDelete()}
       />
     </div>
   );

@@ -1,7 +1,13 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Clock3, ReceiptText, Wallet, WalletCards } from "lucide-react";
+import {
+  Clock3,
+  LoaderCircle,
+  ReceiptText,
+  Wallet,
+  WalletCards,
+} from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -20,18 +26,43 @@ import {
   formatDate,
   formatDateTime,
 } from "@/lib/dashboard/format";
-import type { Transaction } from "@/lib/dashboard/types";
 import {
-  DetailRow,
-  PageHeader,
-  UserCell,
-  tableWrapCls,
-} from "../admin/shared";
-import { packageById, useManagerScope, userById } from "./shared";
+  fetchManagerBookings,
+  fetchManagerPayment,
+  fetchManagerPayments,
+  useApiResource,
+  type ManagerTransaction,
+} from "@/lib/dashboard/api-hooks";
+import { DetailRow, PageHeader, tableWrapCls } from "../admin/shared";
+import {
+  CustomerCell,
+  DashboardError,
+  DashboardLoading,
+} from "./shared";
 
 export function ManagerPayments() {
-  const { data, bookings, transactions } = useManagerScope();
-  const [selected, setSelected] = useState<Transaction | null>(null);
+  const paymentsRes = useApiResource("manager-payments", fetchManagerPayments);
+  const bookingsRes = useApiResource("manager-bookings", fetchManagerBookings);
+  const transactions = useMemo(
+    () => paymentsRes.data ?? [],
+    [paymentsRes.data],
+  );
+  const bookings = bookingsRes.data ?? [];
+  const [selected, setSelected] = useState<ManagerTransaction | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+
+  // Open with the list row, then refresh from the detail endpoint.
+  async function openDetail(txn: ManagerTransaction) {
+    setSelected(txn);
+    setDetailLoading(true);
+    try {
+      setSelected(await fetchManagerPayment(txn.id));
+    } catch {
+      // Keep the list data if the detail fetch fails.
+    } finally {
+      setDetailLoading(false);
+    }
+  }
 
   const sorted = useMemo(
     () =>
@@ -49,9 +80,18 @@ export function ManagerPayments() {
   const selectedBooking = selected
     ? bookings.find((b) => b.id === selected.bookingId)
     : undefined;
-  const selectedPackage = selectedBooking
-    ? packageById(data, selectedBooking.packageId)
-    : undefined;
+
+  if (paymentsRes.loading && !paymentsRes.data) {
+    return <DashboardLoading label="Loading your payments" />;
+  }
+  if (paymentsRes.error && !paymentsRes.data) {
+    return (
+      <DashboardError
+        message={paymentsRes.error}
+        onRetry={() => void paymentsRes.refetch()}
+      />
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -111,15 +151,14 @@ export function ManagerPayments() {
                   >
                     <td className="px-5 py-3.5">
                       <span className="font-medium text-foreground">
-                        {packageById(data, booking.packageId)?.name ??
-                          "Package"}
+                        {booking.packageName}
                       </span>
                       <span className="block text-xs text-muted-foreground tabular-nums">
                         {booking.ref}
                       </span>
                     </td>
                     <td className="px-5 py-3.5">
-                      <UserCell user={userById(data, booking.customerId)} />
+                      <CustomerCell booking={booking} />
                     </td>
                     <td className="px-5 py-3.5 whitespace-nowrap text-muted-foreground">
                       {formatDate(booking.eventDate)}
@@ -168,7 +207,7 @@ export function ManagerPayments() {
                   <tr
                     key={txn.id}
                     className="cursor-pointer border-b border-border/50 transition-colors last:border-0 hover:bg-muted/50"
-                    onClick={() => setSelected(txn)}
+                    onClick={() => void openDetail(txn)}
                   >
                     <td className="px-5 py-3.5">
                       <button
@@ -176,19 +215,34 @@ export function ManagerPayments() {
                         className="font-medium text-primary tabular-nums hover:underline"
                         onClick={(e) => {
                           e.stopPropagation();
-                          setSelected(txn);
+                          void openDetail(txn);
                         }}
                         aria-label={`View transaction ${txn.ref} details`}
                       >
                         {txn.ref}
                       </button>
                       <span className="block text-xs text-muted-foreground tabular-nums">
-                        {bookings.find((b) => b.id === txn.bookingId)?.ref ??
+                        {txn.bookingRef ??
+                          bookings.find((b) => b.id === txn.bookingId)?.ref ??
                           "—"}
                       </span>
                     </td>
                     <td className="px-5 py-3.5">
-                      <UserCell user={userById(data, txn.customerId)} />
+                      {(() => {
+                        const b = bookings.find(
+                          (x) => x.id === txn.bookingId,
+                        );
+                        return b ? (
+                          <CustomerCell booking={b} />
+                        ) : (
+                          <span className="text-muted-foreground">
+                            Customer
+                            {txn.customerId
+                              ? ` …${txn.customerId.slice(-6)}`
+                              : ""}
+                          </span>
+                        );
+                      })()}
                     </td>
                     <td className="px-5 py-3.5 text-muted-foreground">
                       {txn.method}
@@ -220,7 +274,14 @@ export function ManagerPayments() {
           <DialogHeader>
             <DialogTitle>Transaction {selected?.ref}</DialogTitle>
             <DialogDescription>
-              Payment record for booking {selectedBooking?.ref ?? "—"}.
+              Payment record for booking{" "}
+              {selected?.bookingRef ?? selectedBooking?.ref ?? "—"}.
+              {detailLoading ? (
+                <LoaderCircle
+                  aria-hidden="true"
+                  className="ml-2 inline size-4 animate-spin"
+                />
+              ) : null}
             </DialogDescription>
           </DialogHeader>
           {selected ? (
@@ -229,15 +290,18 @@ export function ManagerPayments() {
                 <StatusBadge status={selected.status} />
               </DetailRow>
               <DetailRow label="Customer">
-                {userById(data, selected.customerId)?.name ?? "Unknown"}
+                {selectedBooking?.customer?.name ??
+                  (selected.customerId
+                    ? `Customer …${selected.customerId.slice(-6)}`
+                    : "Customer")}
               </DetailRow>
               <DetailRow label="Package">
-                {selectedPackage?.name ?? "—"}
+                {selectedBooking?.packageName ?? "—"}
               </DetailRow>
-              {selectedBooking && selectedPackage ? (
+              {selectedBooking?.pricePerGuest ? (
                 <DetailRow label="Breakdown">
                   <span className="tabular-nums">
-                    {formatCurrency(selectedPackage.pricePerGuest)} ×{" "}
+                    {formatCurrency(selectedBooking.pricePerGuest)} ×{" "}
                     {selectedBooking.guestCount} guests
                   </span>
                 </DetailRow>

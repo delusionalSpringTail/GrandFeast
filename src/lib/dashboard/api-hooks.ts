@@ -124,6 +124,8 @@ export function useApiResource<T>(
 /** Booking as serialized by bookings.service (snapshot included). */
 export interface ApiBookingDetail extends ApiBooking {
   customerId?: string;
+  /** Not sent by the server yet — mapped if/when it embeds the customer. */
+  customer?: ApiManager | null;
   pricePerGuest?: number;
   flagged?: boolean;
   reportNote?: string | null;
@@ -485,5 +487,203 @@ export async function updateMe(input: {
 
 export async function requestManagerAccess(): Promise<DashboardUser> {
   const res = await apiFetch<ApiMe>("/api/me/manager-request", { method: "POST" });
+  return mapMe(res.data);
+}
+
+/* ------------------------------------------------------------------ */
+/* Manager batch                                                       */
+/* ------------------------------------------------------------------ */
+
+export interface ManagerAnalytics {
+  totalPackages: number;
+  visiblePackages: number;
+  /** Pending booking requests awaiting a decision. */
+  bookingRequests: number;
+  totalBookings: number;
+  confirmedBookings: number;
+  completedEvents: number;
+  revenueReceived: number;
+  successfulTransactions: number;
+  awaitingPayment: { count: number; amount: number };
+  bookingStatusDistribution: { status: string; count: number }[];
+  popularPackages: {
+    packageId: string;
+    packageName?: string;
+    bookings: number;
+    revenueBooked: number;
+  }[];
+  monthlyTrend: { month: string; revenue: number; bookings: number }[];
+}
+
+/**
+ * Manager-side booking: same snapshot display data as the customer view.
+ * The server does not embed the customer yet, so `customer` is usually
+ * undefined and the UI falls back to a generic customer cell.
+ */
+export interface ManagerBooking extends CustomerBooking {
+  customer?: DashboardUser;
+}
+
+export function mapManagerBooking(booking: ApiBookingDetail): ManagerBooking {
+  return {
+    ...mapBooking(booking),
+    customer: booking.customer
+      ? { ...(mapManager(booking.customer) as DashboardUser), role: "user" }
+      : undefined,
+  };
+}
+
+/** Manager payment: dashboard transaction plus booking ref/currency. */
+export interface ManagerTransaction extends Transaction {
+  bookingRef?: string;
+  currency?: string;
+}
+
+export function mapManagerPayment(payment: ApiPayment): ManagerTransaction {
+  return {
+    ...mapPayment(payment),
+    bookingRef: payment.bookingRef,
+    currency: payment.currency,
+  };
+}
+
+export async function fetchManagerAnalytics(): Promise<ManagerAnalytics> {
+  const res = await apiFetch<ManagerAnalytics>("/api/analytics/manager");
+  return res.data;
+}
+
+export async function fetchManagerBookings(): Promise<ManagerBooking[]> {
+  const res = await apiFetch<ApiBookingDetail[]>("/api/bookings/manager");
+  return res.data.map(mapManagerBooking);
+}
+
+/** Confirmed -> Completed events only (server filters to the event flow). */
+export async function fetchManagerEvents(): Promise<ManagerBooking[]> {
+  const res = await apiFetch<ApiBookingDetail[]>("/api/events/manager");
+  return res.data.map(mapManagerBooking);
+}
+
+export async function fetchManagerPayments(): Promise<ManagerTransaction[]> {
+  const res = await apiFetch<ApiPayment[]>("/api/payments/manager");
+  return res.data.map(mapManagerPayment);
+}
+
+export async function fetchManagerPayment(
+  id: string,
+): Promise<ManagerTransaction> {
+  const res = await apiFetch<ApiPayment>(`/api/payments/manager/${id}`);
+  return mapManagerPayment(res.data);
+}
+
+/** Own packages including hidden ones (soft-deleted excluded server-side). */
+export async function fetchMyPackages(): Promise<CatalogPackage[]> {
+  const res = await apiFetch<ApiPackage[]>("/api/packages/mine");
+  return res.data.map(mapPackage);
+}
+
+export async function fetchManagerProfile(): Promise<DashboardUser> {
+  const res = await apiFetch<ApiMe>("/api/manager/profile");
+  return mapMe(res.data);
+}
+
+export interface PackageInput {
+  name: string;
+  description: string;
+  categoryId: string;
+  pricePerGuest: number;
+  minGuests: number;
+  maxGuests: number;
+  visible: boolean;
+  imageUrl?: string | null;
+  dietaryTags: string[];
+  menuItems: {
+    name: string;
+    category: MenuItem["category"];
+    description: string;
+    dietaryTag?: string;
+  }[];
+}
+
+export async function createPackage(
+  input: PackageInput,
+): Promise<CatalogPackage> {
+  const res = await apiFetch<ApiPackage>("/api/packages", {
+    method: "POST",
+    body: input,
+  });
+  return mapPackage(res.data);
+}
+
+export async function updatePackage(
+  id: string,
+  patch: Partial<PackageInput>,
+): Promise<CatalogPackage> {
+  const res = await apiFetch<ApiPackage>(`/api/packages/${id}`, {
+    method: "PATCH",
+    body: patch,
+  });
+  return mapPackage(res.data);
+}
+
+export interface DeletePackageResult {
+  id: string;
+  /** True when bookings reference it: archived + hidden, history kept. */
+  softDeleted: boolean;
+  bookingCount: number;
+}
+
+export async function deletePackage(
+  id: string,
+): Promise<DeletePackageResult> {
+  const res = await apiFetch<DeletePackageResult>(`/api/packages/${id}`, {
+    method: "DELETE",
+  });
+  return res.data;
+}
+
+/** Accept/reject a Pending request. Fixed price: no amount is ever sent. */
+export async function decideBooking(
+  id: string,
+  status: "Confirmed" | "Rejected",
+  rejectionNote?: string,
+): Promise<ManagerBooking> {
+  const res = await apiFetch<ApiBookingDetail>(`/api/bookings/${id}/decision`, {
+    method: "PATCH",
+    body: { status, rejectionNote: rejectionNote ?? "" },
+  });
+  return mapManagerBooking(res.data);
+}
+
+/** Forward-only, one step: Confirmed -> Preparation -> In Progress -> Completed. */
+export async function advanceEventStatus(
+  id: string,
+  status: BookingStatus,
+): Promise<ManagerBooking> {
+  const res = await apiFetch<ApiBookingDetail>(`/api/events/${id}/status`, {
+    method: "PATCH",
+    body: { status },
+  });
+  return mapManagerBooking(res.data);
+}
+
+export interface ManagerProfileInput {
+  businessName?: string;
+  businessDescription?: string | null;
+  businessPhone?: string | null;
+  businessEmail?: string | null;
+  businessAddress?: string | null;
+  coverImage?: string | null;
+  name?: string;
+  phone?: string | null;
+  image?: string | null;
+}
+
+export async function updateManagerProfile(
+  input: ManagerProfileInput,
+): Promise<DashboardUser> {
+  const res = await apiFetch<ApiMe>("/api/manager/profile", {
+    method: "PATCH",
+    body: input,
+  });
   return mapMe(res.data);
 }

@@ -15,26 +15,50 @@ import {
 
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { BarChart } from "@/components/dashboard/bar-chart";
 import { EmptyState } from "@/components/dashboard/empty-state";
 import { EventStepper } from "@/components/dashboard/event-stepper";
 import { StatCard } from "@/components/dashboard/stat-card";
+import {
+  fetchManagerAnalytics,
+  fetchManagerBookings,
+  fetchManagerProfile,
+  useApiResource,
+  type ManagerBooking,
+} from "@/lib/dashboard/api-hooks";
 import { formatCurrency } from "@/lib/dashboard/format";
-import type { Booking } from "@/lib/dashboard/types";
 import { PageHeader } from "../admin/shared";
 import {
   BookingMeta,
   BookingRequestActions,
   CustomerCell,
+  DashboardError,
+  DashboardLoading,
   RejectBookingDialog,
-  useManagerScope,
+  useManagerIdentity,
 } from "./shared";
 
 const ACTIVE = ["Confirmed", "Preparation", "In Progress"] as const;
 
-export function ManagerOverview() {
-  const { data, packages, bookings, transactions, me } = useManagerScope();
-  const [rejectTarget, setRejectTarget] = useState<Booking | null>(null);
+function monthLabel(month: string): string {
+  const [year, m] = month.split("-").map(Number);
+  if (!year || !m) return month;
+  return new Date(year, m - 1, 1).toLocaleDateString("en-GB", {
+    month: "short",
+    year: "2-digit",
+  });
+}
 
+export function ManagerOverview() {
+  const { user } = useManagerIdentity();
+  const statsRes = useApiResource("manager-analytics", fetchManagerAnalytics);
+  const bookingsRes = useApiResource("manager-bookings", fetchManagerBookings);
+  const profileRes = useApiResource("manager-profile", fetchManagerProfile);
+  const [rejectTarget, setRejectTarget] = useState<ManagerBooking | null>(
+    null,
+  );
+
+  const bookings = useMemo(() => bookingsRes.data ?? [], [bookingsRes.data]);
   const pending = useMemo(
     () =>
       bookings
@@ -54,16 +78,33 @@ export function ManagerOverview() {
         .slice(0, 5),
     [bookings],
   );
-  const completed = bookings.filter((b) => b.status === "Completed");
-  const awaiting = completed.filter((b) => b.paymentStatus !== "Paid");
-  const revenue = transactions
-    .filter((t) => t.status === "Successful")
-    .reduce((sum, t) => sum + t.amount, 0);
+
+  if (statsRes.loading && !statsRes.data) {
+    return <DashboardLoading label="Loading your overview" />;
+  }
+  if (statsRes.error && !statsRes.data) {
+    return (
+      <DashboardError
+        message={statsRes.error}
+        onRetry={() => void statsRes.refetch()}
+      />
+    );
+  }
+
+  const stats = statsRes.data;
+  const monthly = (stats?.monthlyTrend ?? []).filter(
+    (m) => m.revenue > 0 || m.bookings > 0,
+  );
+  const refresh = async () => {
+    await Promise.all([statsRes.refetch(), bookingsRes.refetch()]);
+  };
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title={me?.businessName ?? "Manager Studio"}
+        title={
+          profileRes.data?.businessName ?? user?.name ?? "Manager Studio"
+        }
         description="Your packages, booking requests, events, and revenue at a glance."
         action={
           <Link
@@ -79,48 +120,62 @@ export function ManagerOverview() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <StatCard
           label="Total Packages"
-          value={packages.length}
+          value={stats?.totalPackages ?? 0}
           icon={Package}
-          hint={`${packages.filter((p) => p.visible).length} visible to customers`}
+          hint={`${stats?.visiblePackages ?? 0} visible to customers`}
         />
         <StatCard
           label="Booking Requests"
-          value={pending.length}
+          value={stats?.bookingRequests ?? 0}
           icon={Inbox}
           hint="Waiting for your response"
         />
         <StatCard
           label="Confirmed Bookings"
-          value={
-            bookings.filter((b) =>
-              (ACTIVE as readonly string[]).includes(b.status),
-            ).length
-          }
+          value={stats?.confirmedBookings ?? 0}
           icon={CalendarCheck}
           hint="Confirmed, in preparation, or live"
         />
         <StatCard
           label="Completed Events"
-          value={completed.length}
+          value={stats?.completedEvents ?? 0}
           icon={CheckCircle2}
         />
         <StatCard
           label="Total Revenue"
-          value={formatCurrency(revenue)}
+          value={formatCurrency(stats?.revenueReceived ?? 0)}
           icon={Wallet}
-          hint="Successful payments received"
+          hint={`${stats?.successfulTransactions ?? 0} successful payment${stats?.successfulTransactions === 1 ? "" : "s"} received`}
         />
         <StatCard
           label="Events Awaiting Payment"
-          value={awaiting.length}
+          value={stats?.awaitingPayment.count ?? 0}
           icon={WalletCards}
           hint={
-            awaiting.length
-              ? `${formatCurrency(awaiting.reduce((s, b) => s + b.totalAmount, 0))} outstanding`
+            stats?.awaitingPayment.count
+              ? `${formatCurrency(stats.awaitingPayment.amount)} outstanding`
               : "All completed events settled"
           }
         />
       </div>
+
+      {monthly.length ? (
+        <Card className="rounded-3xl border-border/80 bg-card/90 shadow-xs">
+          <CardHeader>
+            <CardTitle className="text-base">Revenue by month</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <BarChart
+              title="Revenue received by month"
+              data={monthly.map((m) => ({
+                label: monthLabel(m.month),
+                value: m.revenue,
+              }))}
+              formatValue={(value) => formatCurrency(value)}
+            />
+          </CardContent>
+        </Card>
+      ) : null}
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         <Card className="rounded-3xl border-border/80 bg-card/90 shadow-xs">
@@ -135,7 +190,12 @@ export function ManagerOverview() {
             </Link>
           </CardHeader>
           <CardContent className="space-y-3">
-            {pending.length === 0 ? (
+            {bookingsRes.error && !bookingsRes.data ? (
+              <DashboardError
+                message={bookingsRes.error}
+                onRetry={() => void bookingsRes.refetch()}
+              />
+            ) : pending.length === 0 ? (
               <EmptyState
                 icon={Inbox}
                 title="No pending requests"
@@ -148,14 +208,15 @@ export function ManagerOverview() {
                   key={booking.id}
                   className="rounded-2xl border border-border/80 p-4"
                 >
-                  <CustomerCell booking={booking} data={data} />
+                  <CustomerCell booking={booking} />
                   <div className="mt-3">
-                    <BookingMeta booking={booking} data={data} />
+                    <BookingMeta booking={booking} />
                   </div>
                   <div className="mt-3">
                     <BookingRequestActions
                       booking={booking}
                       onReject={setRejectTarget}
+                      onChanged={refresh}
                     />
                   </div>
                 </div>
@@ -189,7 +250,7 @@ export function ManagerOverview() {
                   key={booking.id}
                   className="rounded-2xl border border-border/80 p-4"
                 >
-                  <BookingMeta booking={booking} data={data} />
+                  <BookingMeta booking={booking} />
                   <div className="mt-3">
                     <EventStepper status={booking.status} />
                   </div>
@@ -203,6 +264,7 @@ export function ManagerOverview() {
       <RejectBookingDialog
         booking={rejectTarget}
         onClose={() => setRejectTarget(null)}
+        onChanged={refresh}
       />
     </div>
   );

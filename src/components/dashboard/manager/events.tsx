@@ -1,7 +1,12 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ArrowRight, CalendarClock, CheckCircle2 } from "lucide-react";
+import {
+  ArrowRight,
+  CalendarClock,
+  CheckCircle2,
+  LoaderCircle,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -15,9 +20,19 @@ import {
   eventStepIndex,
 } from "@/components/dashboard/event-stepper";
 import { StatusBadge } from "@/components/dashboard/status-badge";
-import type { Booking } from "@/lib/dashboard/types";
+import {
+  advanceEventStatus,
+  fetchManagerEvents,
+  useApiResource,
+  type ManagerBooking,
+} from "@/lib/dashboard/api-hooks";
 import { PageHeader } from "../admin/shared";
-import { BookingMeta, CustomerCell, useManagerScope } from "./shared";
+import {
+  BookingMeta,
+  CustomerCell,
+  DashboardError,
+  DashboardLoading,
+} from "./shared";
 
 const TABS = [
   { value: "upcoming", label: "Upcoming" },
@@ -26,12 +41,14 @@ const TABS = [
 ] as const;
 
 export function ManagerEvents() {
-  const { data, actions, bookings } = useManagerScope();
+  const eventsRes = useApiResource("manager-events", fetchManagerEvents);
   const [tab, setTab] = useState<string>("upcoming");
-  const [completeTarget, setCompleteTarget] = useState<Booking | null>(null);
+  const [completeTarget, setCompleteTarget] =
+    useState<ManagerBooking | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   const grouped = useMemo(() => {
-    const byDate = [...bookings].sort((a, b) =>
+    const byDate = [...(eventsRes.data ?? [])].sort((a, b) =>
       `${a.eventDate}T${a.eventTime}`.localeCompare(
         `${b.eventDate}T${b.eventTime}`,
       ),
@@ -41,11 +58,9 @@ export function ManagerEvents() {
         (b) => b.status === "Confirmed" || b.status === "Preparation",
       ),
       ongoing: byDate.filter((b) => b.status === "In Progress"),
-      completed: byDate
-        .filter((b) => b.status === "Completed")
-        .reverse(),
+      completed: byDate.filter((b) => b.status === "Completed").reverse(),
     };
-  }, [bookings]);
+  }, [eventsRes.data]);
 
   const visible =
     tab === "ongoing"
@@ -54,7 +69,32 @@ export function ManagerEvents() {
         ? grouped.completed
         : grouped.upcoming;
 
-  function advance(booking: Booking) {
+  async function moveTo(booking: ManagerBooking, next: string) {
+    if (busyId) return;
+    setBusyId(booking.id);
+    try {
+      await advanceEventStatus(
+        booking.id,
+        next as ManagerBooking["status"],
+      );
+      toast.success(
+        next === "Completed"
+          ? `${booking.ref} completed`
+          : `${booking.ref} moved to ${next}`,
+      );
+      await eventsRes.refetch();
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Could not update the event. Please retry.",
+      );
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  function advance(booking: ManagerBooking) {
     const index = eventStepIndex(booking.status);
     const next = EVENT_STEPS[index + 1];
     if (!next) return;
@@ -63,8 +103,19 @@ export function ManagerEvents() {
       setCompleteTarget(booking);
       return;
     }
-    actions.updateBookingStatus(booking.id, next);
-    toast.success(`${booking.ref} moved to ${next}`);
+    void moveTo(booking, next);
+  }
+
+  if (eventsRes.loading && !eventsRes.data) {
+    return <DashboardLoading label="Loading your events" />;
+  }
+  if (eventsRes.error && !eventsRes.data) {
+    return (
+      <DashboardError
+        message={eventsRes.error}
+        onRetry={() => void eventsRes.refetch()}
+      />
+    );
   }
 
   return (
@@ -101,6 +152,7 @@ export function ManagerEvents() {
           {visible.map((booking) => {
             const index = eventStepIndex(booking.status);
             const next = EVENT_STEPS[index + 1];
+            const busy = busyId === booking.id;
             return (
               <Card
                 key={booking.id}
@@ -108,7 +160,7 @@ export function ManagerEvents() {
               >
                 <CardContent className="space-y-4 p-5">
                   <div className="flex flex-wrap items-start justify-between gap-3">
-                    <CustomerCell booking={booking} data={data} />
+                    <CustomerCell booking={booking} />
                     {booking.status === "Completed" ? (
                       <StatusBadge
                         status={
@@ -122,9 +174,15 @@ export function ManagerEvents() {
                         type="button"
                         size="sm"
                         className="rounded-full"
+                        disabled={busy}
                         onClick={() => advance(booking)}
                       >
-                        {next === "Completed" ? (
+                        {busy ? (
+                          <LoaderCircle
+                            aria-hidden="true"
+                            className="animate-spin"
+                          />
+                        ) : next === "Completed" ? (
                           <CheckCircle2 aria-hidden="true" />
                         ) : (
                           <ArrowRight aria-hidden="true" />
@@ -133,7 +191,7 @@ export function ManagerEvents() {
                       </Button>
                     ) : null}
                   </div>
-                  <BookingMeta booking={booking} data={data} />
+                  <BookingMeta booking={booking} />
                   <EventStepper status={booking.status} />
                   {booking.status === "Completed" &&
                   booking.paymentStatus !== "Paid" ? (
@@ -159,8 +217,7 @@ export function ManagerEvents() {
         confirmLabel="Mark completed"
         onConfirm={() => {
           if (!completeTarget) return;
-          actions.updateBookingStatus(completeTarget.id, "Completed");
-          toast.success(`${completeTarget.ref} completed`);
+          void moveTo(completeTarget, "Completed");
         }}
       />
     </div>

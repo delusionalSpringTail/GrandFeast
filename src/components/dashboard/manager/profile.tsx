@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Building2, UserRound } from "lucide-react";
+import { Building2, LoaderCircle, UserRound } from "lucide-react";
 import { toast } from "sonner";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -10,65 +10,123 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { StatusBadge } from "@/components/dashboard/status-badge";
-import { DEMO_MANAGER_ID } from "@/lib/dashboard/mock-data";
-import type { DashboardUser } from "@/lib/dashboard/types";
+import {
+  fetchManagerProfile,
+  updateManagerProfile,
+  useApiResource,
+} from "@/lib/dashboard/api-hooks";
 import { initials, inputCls, labelCls, PageHeader } from "../admin/shared";
-import { useManagerScope } from "./shared";
+import {
+  DashboardError,
+  DashboardLoading,
+  useManagerIdentity,
+} from "./shared";
 
 /**
- * Manager profile: business + personal details.
- *
- * TODO(real-db): persist business fields to the manager profile record and
- * sync personal name/phone/image through Better Auth `updateUser` once the
- * dashboard reads the real session user. Deliberately NOT calling
- * authClient.updateUser here — the demo persona must not mutate the real
- * signed-in account with seeded data.
+ * Manager profile: business + personal details from
+ * GET/PATCH /api/manager/profile (real session manager).
  */
 export function ManagerProfile() {
-  const { actions, me } = useManagerScope();
-  const [business, setBusiness] = useState(() => ({
-    businessName: me?.businessName ?? "",
-    businessDescription: me?.businessDescription ?? "",
-    businessPhone: me?.businessPhone ?? "",
-    businessEmail: me?.businessEmail ?? "",
-    businessAddress: me?.businessAddress ?? "",
-    coverImage: me?.coverImage ?? "",
-  }));
-  const [personal, setPersonal] = useState(() => ({
-    name: me?.name ?? "",
-    phone: me?.phone ?? "",
-    image: me?.image ?? "",
-  }));
+  const { user: sessionUser } = useManagerIdentity();
+  const profileRes = useApiResource("manager-profile", fetchManagerProfile);
+  const me = profileRes.data;
+  const [business, setBusiness] = useState({
+    businessName: "",
+    businessDescription: "",
+    businessPhone: "",
+    businessEmail: "",
+    businessAddress: "",
+    coverImage: "",
+  });
+  const [personal, setPersonal] = useState({ name: "", phone: "", image: "" });
+  const [seededFor, setSeededFor] = useState<string | null>(null);
+  const [saving, setSaving] = useState<"business" | "personal" | null>(null);
 
+  // Seed the forms once per loaded profile (adjust-state-on-render), so
+  // refetches don't clobber in-progress edits.
+  if (me && seededFor !== me.id) {
+    setBusiness({
+      businessName: me.businessName ?? "",
+      businessDescription: me.businessDescription ?? "",
+      businessPhone: me.businessPhone ?? "",
+      businessEmail: me.businessEmail ?? "",
+      businessAddress: me.businessAddress ?? "",
+      coverImage: me.coverImage ?? "",
+    });
+    setPersonal({
+      name: me.name ?? "",
+      phone: me.phone ?? "",
+      image: me.image ?? "",
+    });
+    setSeededFor(me.id);
+  }
+
+  if (profileRes.loading && !me) {
+    return <DashboardLoading label="Loading your profile" />;
+  }
+  if (profileRes.error && !me) {
+    return (
+      <DashboardError
+        message={profileRes.error}
+        onRetry={() => void profileRes.refetch()}
+      />
+    );
+  }
   if (!me) return null;
 
-  function saveBusiness() {
+  async function saveBusiness() {
+    if (saving) return;
     if (!business.businessName.trim()) {
       toast.error("Business name is required");
       return;
     }
-    actions.updateUserProfile(DEMO_MANAGER_ID, {
-      businessName: business.businessName.trim(),
-      businessDescription: business.businessDescription.trim() || undefined,
-      businessPhone: business.businessPhone.trim() || undefined,
-      businessEmail: business.businessEmail.trim() || undefined,
-      businessAddress: business.businessAddress.trim() || undefined,
-      coverImage: business.coverImage.trim() || undefined,
-    } satisfies Partial<DashboardUser>);
-    toast.success("Business profile saved");
+    setSaving("business");
+    try {
+      await updateManagerProfile({
+        businessName: business.businessName.trim(),
+        businessDescription: business.businessDescription.trim() || null,
+        businessPhone: business.businessPhone.trim() || null,
+        businessEmail: business.businessEmail.trim() || null,
+        businessAddress: business.businessAddress.trim() || null,
+        coverImage: business.coverImage.trim() || null,
+      });
+      toast.success("Business profile saved");
+      await profileRes.refetch();
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Could not save the business profile. Please retry.",
+      );
+    } finally {
+      setSaving(null);
+    }
   }
 
-  function savePersonal() {
+  async function savePersonal() {
+    if (saving) return;
     if (personal.name.trim().length < 2) {
       toast.error("Please enter your full name");
       return;
     }
-    actions.updateUserProfile(DEMO_MANAGER_ID, {
-      name: personal.name.trim(),
-      phone: personal.phone.trim() || undefined,
-      image: personal.image.trim() || undefined,
-    } satisfies Partial<DashboardUser>);
-    toast.success("Personal profile saved");
+    setSaving("personal");
+    try {
+      await updateManagerProfile({
+        name: personal.name.trim(),
+        phone: personal.phone.trim() || null,
+        image: personal.image.trim() || null,
+      });
+      toast.success("Personal profile saved");
+      await profileRes.refetch();
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Could not save the personal profile. Please retry.",
+      );
+    } finally {
+      setSaving(null);
+    }
   }
 
   return (
@@ -201,8 +259,12 @@ export function ManagerProfile() {
               <Button
                 type="button"
                 className="rounded-full"
-                onClick={saveBusiness}
+                disabled={saving !== null}
+                onClick={() => void saveBusiness()}
               >
+                {saving === "business" ? (
+                  <LoaderCircle aria-hidden="true" className="animate-spin" />
+                ) : null}
                 Save business profile
               </Button>
             </CardContent>
@@ -226,10 +288,10 @@ export function ManagerProfile() {
                 </Avatar>
                 <div className="min-w-0">
                   <p className="truncate font-semibold text-foreground">
-                    {me.name}
+                    {me.name || sessionUser?.name || ""}
                   </p>
                   <p className="truncate text-sm text-muted-foreground">
-                    {me.email}
+                    {me.email || sessionUser?.email || ""}
                   </p>
                   <span className="mt-1 inline-flex rounded-full bg-primary/12 px-2.5 py-0.5 text-[11px] font-semibold text-primary capitalize">
                     {me.role}
@@ -300,8 +362,12 @@ export function ManagerProfile() {
               <Button
                 type="button"
                 className="rounded-full"
-                onClick={savePersonal}
+                disabled={saving !== null}
+                onClick={() => void savePersonal()}
               >
+                {saving === "personal" ? (
+                  <LoaderCircle aria-hidden="true" className="animate-spin" />
+                ) : null}
                 Save personal profile
               </Button>
             </CardContent>
