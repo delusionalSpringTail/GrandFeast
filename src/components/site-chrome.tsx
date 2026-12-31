@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 
 import { Navbar } from "@/components/navbar/navbar";
 import { Footer } from "@/components/footer/footer";
+import { AssistantWidget } from "@/components/ai/assistant-widget";
 
 /** Exact routes that render as standalone pages, without the site navbar. */
 const STANDALONE_ROUTES = new Set(["/login", "/register"]);
@@ -18,12 +19,17 @@ const STANDALONE_ROUTES = new Set(["/login", "/register"]);
 export function SiteChrome({ children }: { children: ReactNode }) {
   const pathname = usePathname();
 
-  if (
-    STANDALONE_ROUTES.has(pathname) ||
-    pathname === "/dashboard" ||
-    pathname.startsWith("/dashboard/")
-  ) {
+  if (STANDALONE_ROUTES.has(pathname)) {
     return <>{children}</>;
+  }
+
+  if (pathname === "/dashboard" || pathname.startsWith("/dashboard/")) {
+    return (
+      <>
+        {children}
+        <AssistantWidget />
+      </>
+    );
   }
 
   return (
@@ -34,6 +40,7 @@ export function SiteChrome({ children }: { children: ReactNode }) {
         {children}
         <Footer />
       </div>
+      <AssistantWidget />
     </>
   );
 }
