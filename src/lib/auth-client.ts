@@ -1,9 +1,10 @@
 import { createAuthClient } from "better-auth/react";
-import { inferAdditionalFields } from "better-auth/client/plugins";
+import { inferAdditionalFields, jwtClient } from "better-auth/client/plugins";
 import type { Auth } from "./auth";
 
 export const authClient = createAuthClient({
-  plugins: [inferAdditionalFields<Auth>()],
+  // jwtClient enables authClient.token() for Express API calls (Challenge 2).
+  plugins: [inferAdditionalFields<Auth>(), jwtClient()],
 });
 
 export const { signIn, signUp, useSession, signOut, updateUser } = authClient;
